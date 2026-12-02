@@ -416,10 +416,11 @@ the keypad recess cut took twenty times as long. At 16 spans the exported STL
 sagged up to 0.06 below the face."""
 
 
-def _bspline_patches(poles, u_knots, v_knots):
+def _bspline_patches(poles, u_knots, v_knots, u_breaks=None, v_breaks=None):
     """Faces that cover the cubic B-spline surface with these poles, poles[i][j]
     at u_knots pole i and v_knots pole j, both knot vectors clamped. Each face
-    covers FACE_PATCH_SPANS knot spans in each direction.
+    covers FACE_PATCH_SPANS knot spans in each direction, or runs between two
+    neighbouring knots of u_breaks and v_breaks where the caller gives them.
 
     Each face is on its own segment of the surface. Faces on one shared
     surface would merge again in the clean() after each boolean.
@@ -439,7 +440,7 @@ def _bspline_patches(poles, u_knots, v_knots):
             out.SetValue(i + 1, v)
         return out
 
-    def distinct(knots):
+    def distinct(knots, breaks):
         values, mults = [], []
         for k in knots:
             if values and k == values[-1]:
@@ -447,7 +448,8 @@ def _bspline_patches(poles, u_knots, v_knots):
             else:
                 values.append(float(k))
                 mults.append(1)
-        breaks = sorted(set(values[::FACE_PATCH_SPANS]) | {values[-1]})
+        if breaks is None:
+            breaks = sorted(set(values[::FACE_PATCH_SPANS]) | {values[-1]})
         return (
             flat(values, TColStd_Array1OfReal),
             flat(mults, TColStd_Array1OfInteger),
@@ -458,7 +460,7 @@ def _bspline_patches(poles, u_knots, v_knots):
     for i, row in enumerate(poles):
         for j, p in enumerate(row):
             grid.SetValue(i + 1, j + 1, gp_Pnt(*p))
-    (uk, um, us), (vk, vm, vs) = distinct(u_knots), distinct(v_knots)
+    (uk, um, us), (vk, vm, vs) = distinct(u_knots, u_breaks), distinct(v_knots, v_breaks)
     faces = []
     for u0, u1 in us:
         for v0, v1 in vs:

@@ -44,15 +44,14 @@ from build123d import (
     BuildLine,
     BuildSketch,
     Circle,
-    Face,
     Locations,
     Plane,
     Polyline,
     Pos,
     Rectangle,
     Rot,
-    Wire,
-    loft,
+    Shell,
+    Solid,
     make_face,
     revolve,
 )
@@ -489,11 +488,30 @@ def led_ring_wall_height(fdm=False):
 
 
 LED_RING_STATIONS = 144
-"""Bearings the ring insert's band is lofted through, at equal intervals from
-+X: 2.5 degrees, or about 0.8 mm of arc at the face circle. The loft is ruled
-between them, and the one surface that has to land flush with the shell's is
-the top, which follows the dish. Each multiple of 90 degrees is a station, so a
-probe on one of those bearings reads one section exactly."""
+"""Bearings the ring insert's band is built through, at equal intervals from
++X: 2.5 degrees, or about 0.8 mm of arc at the face circle. _ring_body() puts
+one smooth surface through the section at every station, so the band has no
+facets between them. Each multiple of 90 degrees is a station, so a probe on
+one of those bearings reads one section exactly."""
+
+RING_PATCH_STATIONS = 8
+"""Stations along each face patch of the band and of the one-piece front's
+round cut. A boolean tests each tool face against every patch that it
+overlaps, so one face round the whole ring makes each boolean slow. The mesher
+also drops the nodes of a spline face that are closer than a fixed fraction of
+the face's range. On one face round the whole ring, that left steps of nearly
+two degrees on the round."""
+
+RING_STATION_SPANS = 3
+"""Knot spans between two neighbouring stations, round the ring. One span
+holds the band exactly. But the export meshes the bore round on a grid that
+starts from its knots, see cache.GRID_FACE_R. At one or two spans, that mesh
+had seven times as many steps of 2 to 5 degrees."""
+
+RING_FIT_TOLERANCE = 1e-4
+"""Largest distance that _ring_body() accepts between a section's spline and
+the points that it is fit to. A parameter change that the spline cannot follow
+stops the build here."""
 
 
 def _ring_angles():
@@ -521,20 +539,57 @@ def wheel_lip_relief():
     return _isect(tool, _slab(_channel_clip(), CAVITY_FRONT - MERGE - 1, top + 1))
 
 
-RING_INSERT_TOP_POINTS = 16
-"""Points along the ring insert's top face, at equal intervals from the roof
-flat's outer end in to where led_ring_bore_round() leaves the dish.
+RING_INSERT_TOP_POINTS = 33
+"""Points along the ring insert's top that its spline is fit to, at equal
+intervals from where led_ring_bore_round() leaves the dish out to the insert's
+outer face. The top is the one face that has to land flush with the shell's
+own."""
 
-The top is the dish, and the dish is a bowl, so a chord between two points on
-it stands proud of it. The insert's top is the one face that has to land flush
-with the shell's own, which is why this is denser than
-LED_RING_CEILING_POINTS: the top spans from the bore now rather than from the
-inner bevel, about twice the reach, and the sag goes as the square of the
-spacing."""
+RING_TOP_SPANS = 4
+"""Spline spans across the insert's top. The dish is smooth over the band, so
+a few spans follow it well inside RING_FIT_TOLERANCE."""
+
+RING_ROUND_SPANS = 16
+"""Spline spans along the bore round. This many hold the arc to well under a
+micrometre. More spans do not change the exported mesh, because the mesher
+adds its own nodes across the round, see cache.GRID_DEFLECTION."""
+
+
+def _line(a, b):
+    """A straight piece of a ring section, from (r, z) `a` to `b`, in one span.
+    See _ring_body()."""
+    d = (b[0] - a[0], b[1] - a[1])
+    return 1, [a, b], d, d
+
+
+def _round_piece(angle, trim=0.0, inward=True):
+    """The led_ring_bore_round() arc on the bearing `angle` as a curved piece of
+    a ring section, with its exact tangent at each end. See _ring_body().
+
+    `inward` runs the arc from the dish down to the bore, in the order of
+    led_ring_bore_round(). Otherwise it runs from the bore up to the dish."""
+    radius = params.RING_BORE_ROUND
+    points = led_ring_bore_round(angle, trim)
+    centre_r = WHEEL_OPENING_R + radius
+    centre_z = points[-1][1] - radius * math.sin(trim)
+    if not inward:
+        points = points[::-1]
+    # Measured off the bore side, so that the bore end reads pi and not -pi.
+    first, last = (
+        math.pi - math.atan2(z - centre_z, centre_r - r)
+        for r, z in (points[0], points[-1])
+    )
+
+    def tangent(a):
+        sweep = (last - first) * radius
+        return -sweep * math.sin(a), sweep * math.cos(a)
+
+    return RING_ROUND_SPANS, points, tangent(first), tangent(last)
 
 
 def _insert_section(angle, *, step_radius=LIP_CLEAR_R):
-    """[(r, z)] of the ring insert's band on the bearing `angle`.
+    """The ring insert's band on the bearing `angle`, as the pieces that
+    _ring_body() takes.
 
     The ring without its lobes: a plain band from the wheel bore out to
     led_ring_face_r(), under the dish, standing on the cavity ceiling. Its one
@@ -549,33 +604,42 @@ def _insert_section(angle, *, step_radius=LIP_CLEAR_R):
     cylinder at LIP_CLEAR_R. Adhesive holds the insert in place. The feet
     catch it if the adhesive fails, and the lobes retain it at the front.
 
-    Every station returns the same number of points, which the ruled loft
-    needs.
+    The pieces run clockwise in (r, z): up the bore, over the round, out along
+    the top, down the outer face, and back in along the underside. The top
+    leaves the round on the round's own tangent, so the two meet with no
+    crease.
     """
     from .keypad import face_floor_at
 
     wx, wy = board.wheel_center()
     cos_a, sin_a = math.cos(angle), math.sin(angle)
     outer = led_ring_insert_outer_r()
+    round_piece = _round_piece(angle, inward=False)
+    _, arc, _, (tr, tz) = round_piece
+    bore, leave = arc[0], arc[-1]
     count = RING_INSERT_TOP_POINTS
-    arc = led_ring_bore_round(angle)
-    start = arc[0][0]
-    radii = [outer - (outer - start) * i / (count - 1) for i in range(count)]
-    top = [(r, face_floor_at(wx + r * cos_a, wy + r * sin_a)) for r in radii]
+    top = [leave] + [
+        (r, face_floor_at(wx + r * cos_a, wy + r * sin_a))
+        for r in (
+            leave[0] + (outer - leave[0]) * i / (count - 1) for i in range(1, count)
+        )
+    ]
+    reach = outer - leave[0]
     return [
-        (WHEEL_OPENING_R, LED_RING_FOOT),
-        (step_radius, LED_RING_FOOT),
-        (step_radius, CAVITY_FRONT),
-        (outer, CAVITY_FRONT),
-        *top,
-        *arc[1:],
+        _line((WHEEL_OPENING_R, LED_RING_FOOT), bore),
+        round_piece,
+        (RING_TOP_SPANS, top, (reach, reach * tz / tr), None),
+        _line(top[-1], (outer, CAVITY_FRONT)),
+        _line((outer, CAVITY_FRONT), (step_radius, CAVITY_FRONT)),
+        _line((step_radius, CAVITY_FRONT), (step_radius, LED_RING_FOOT)),
+        _line((step_radius, LED_RING_FOOT), (WHEEL_OPENING_R, LED_RING_FOOT)),
     ]
 
 
-RING_BORE_ROUND_POINTS = 12
-"""Points along the round on the ring's inner edge, from the dish down to the
-bore. A chord between two of them cuts inside the arc by about
-RING_BORE_ROUND * (1 - cos(half the step)), which is under 0.002 here."""
+RING_BORE_ROUND_POINTS = 2 * RING_ROUND_SPANS + 1
+"""Points along the round on the ring's inner edge, at equal steps of angle
+from the dish down to the bore. _ring_body() fits the round's spline to
+them, two to each span."""
 
 
 def led_ring_bore_round(angle, trim=0.0):
@@ -630,12 +694,10 @@ BORE_ROUND_CUT_STEP = 0.01
 """How far the one-piece front's round cut stops short of the dish and of the
 bore, measured normal to each.
 
-A cut that meets either surface on its tangent line meshes torn. The loft's
-chords and the true surface cross many times along that line, so the
-tessellator finds slivers there. Stopped this far short, each end of the cut
-crosses its surface at an angle. The step it leaves is under any print's
-resolution, and it is more than the 0.004 that the bore's chords sag inside
-the true bore.
+A cut that meets either surface on its tangent line meshes torn, because the
+two surfaces touch along that line and do not cross it. Stopped this far
+short, each end of the cut crosses its surface at an angle. The step it
+leaves is under any print's resolution.
 
 At the bore, the cut runs on down the arc's own tangent and through the bore,
 rather than in square from the arc's end. A square end leaves a ledge parallel
@@ -643,27 +705,36 @@ to the underside, and checks/fab.py reads that as a sheet and not an edge."""
 
 
 def _bore_round_cut_section(angle):
-    """[(r, z)] of the material the round takes off the one-piece front on the
-    bearing `angle`: under the air over the dish, over the trimmed arc, down its
-    tangent into the bore, and MERGE into the bore so the cut leaves the solid
-    rather than ending on its surface."""
+    """The material the round takes off the one-piece front on the bearing
+    `angle`, as the pieces that _ring_body() takes: under the air over the
+    dish, over the trimmed arc, down its tangent into the bore, and MERGE into
+    the bore so the cut leaves the solid rather than ending on its surface. The
+    pieces run clockwise in (r, z)."""
     trim = math.acos(1 - BORE_ROUND_CUT_STEP / params.RING_BORE_ROUND)
-    arc = led_ring_bore_round(angle, trim)
-    (top_r, top_z), (low_r, low_z) = arc[0], arc[-1]
+    round_piece = _round_piece(angle, trim)
+    (top_r, top_z), (low_r, low_z) = round_piece[1][0], round_piece[1][-1]
     over = top_z + 1
     past = WHEEL_OPENING_R - BORE_ROUND_CUT_STEP
     below = low_z - (low_r - past) / math.tan(trim)
     inside = WHEEL_OPENING_R - MERGE
-    return [*arc, (past, below), (inside, below), (inside, over), (top_r, over)]
+    return [
+        round_piece,
+        _line((low_r, low_z), (past, below)),
+        _line((past, below), (inside, below)),
+        _line((inside, below), (inside, over)),
+        _line((inside, over), (top_r, over)),
+        _line((top_r, over), (top_r, top_z)),
+    ]
 
 
 def led_ring_bore_round_cut():
     """The cut that rounds the one-piece front's inner ring edge.
 
-    It is lofted through the same stations as led_ring_insert(), off the same
-    led_ring_bore_round() arc, trimmed by BORE_ROUND_CUT_STEP at each end. So
-    the one-piece front carries the insert's round to within that step."""
-    return _ring_loft(_bore_round_cut_section)
+    _ring_body() builds it through the same stations as led_ring_insert(), off
+    the same led_ring_bore_round() arc, trimmed by BORE_ROUND_CUT_STEP at each
+    end. So the one-piece front carries the insert's round to within that
+    step."""
+    return _ring_body(_bore_round_cut_section)
 
 
 LOBE_DOME_POINTS = 24
@@ -939,39 +1010,152 @@ def led_ring_lobe_fills():
     ]
 
 
-def _ring_loft(section):
-    """Close a ruled loft through `section` at every station.
+def _section_poles(spans, points, start, end):
+    """(poles, error): one piece of a ring section as a clamped cubic B-spline
+    of `spans` equal spans, fit by least squares to the (r, z) `points`, which
+    stand at equal steps of the piece's parameter.
 
-    Nothing clips it. The ring stands inside the cavity wall on every bearing
-    now, so there is no chord to cut and the loft is the whole band. The cavity
-    wall used to cut both the channel and the insert flat near the X axis, and
-    that flat is what stopped the part going in."""
-    wx, wy = board.wheel_center()
-    faces, top = [], -math.inf
-    for angle in _ring_angles():
-        points = section(angle)
-        for i, ((r0, z0), (r1, z1)) in enumerate(zip(points, points[1:] + points[:1])):
-            if math.hypot(r1 - r0, z1 - z0) < 1e-6:
-                raise ValueError(
-                    f"the LED ring section repeats point {i} at "
-                    f"{math.degrees(angle):.0f} degrees, r {r0:.3f} z {z0:.3f}"
-                )
-        top = max(top, *(z for _, z in points))
-        faces.append(
-            Face(
-                Wire.make_polygon(
-                    [
-                        (wx + r * math.cos(angle), wy + r * math.sin(angle), z)
-                        for r, z in points
-                    ],
-                    close=True,
-                )
-            )
+    The end poles are held on the piece's two ends. Where `start` or `end`
+    gives the derivative at that end, the next pole in is held on it too, so
+    the piece leaves that end on that exact tangent. error is the largest
+    distance from the spline to a point."""
+    import numpy as np
+
+    from .stack import _basis, _fit
+
+    count = spans + 3
+    data = np.asarray(points, float)
+    held = {0: data[0], count - 1: data[-1]}
+    if start is not None:
+        held[1] = data[0] + np.asarray(start, float) / (3 * spans)
+    if end is not None:
+        held[count - 2] = data[-1] - np.asarray(end, float) / (3 * spans)
+    knots = [0.0] * 4 + [i / spans for i in range(1, spans)] + [1.0] * 4
+    basis = _basis(knots, np.linspace(0.0, 1.0, len(data)))
+    if len(held) == count:
+        poles = np.array([held[i] for i in range(count)])
+    else:
+        poles = np.stack(
+            [
+                _fit(basis, data[:, k], {i: p[k] for i, p in held.items()})
+                for k in (0, 1)
+            ],
+            axis=1,
         )
-    solid = loft([*faces, faces[0]], ruled=True)
-    if len(solid.solids()) != 1 or not solid.is_valid:
-        raise ValueError("the LED ring loft did not close into one solid")
-    return solid
+    return poles, float(np.max(np.hypot(*(basis @ poles - data).T)))
+
+
+def _ring_body(section):
+    """The closed band round the wheel axis that has the section
+    `section(angle)` on every station's bearing.
+
+    A section is a list of pieces in order, clockwise in (r, z), so that the
+    surface faces out of the band. Each piece is (spans, points, start, end),
+    and _section_poles() fits it with a clamped cubic of that many spans. The
+    joints between pieces are the only corners in a section, and a piece that
+    gives the tangent at a joint meets its neighbour there with no crease.
+    Each piece must have the same spans at every station.
+
+    Round the ring, each pole runs on a periodic cubic spline through its
+    place at every station. So the band is one smooth surface between those
+    joints, and on each station's bearing it is that station's section
+    exactly. The surface goes in as patches, RING_PATCH_STATIONS long and one
+    piece wide, which a shell sews closed.
+
+    Nothing clips the band. The ring stands inside the cavity wall on every
+    bearing, so there is no chord to cut. The cavity wall used to cut both the
+    channel and the insert flat near the X axis, and that flat is what stopped
+    the part going in."""
+    import numpy as np
+
+    from .stack import _basis, _bspline_patches
+
+    wx, wy = board.wheel_center()
+    angles = _ring_angles()
+    count = len(angles)
+    if count % RING_PATCH_STATIONS:
+        raise ValueError(
+            f"RING_PATCH_STATIONS {RING_PATCH_STATIONS} does not divide "
+            f"LED_RING_STATIONS {count}"
+        )
+    rows, spans = [], None
+    for angle in angles:
+        pieces = section(angle)
+        if spans is None:
+            spans = [piece[0] for piece in pieces]
+        elif [piece[0] for piece in pieces] != spans:
+            raise ValueError(
+                f"the LED ring section at {math.degrees(angle):.1f} degrees has "
+                f"other spans than the first station's"
+            )
+        poles = []
+        for i, piece in enumerate(pieces):
+            fitted, error = _section_poles(*piece)
+            if error > RING_FIT_TOLERANCE:
+                raise ValueError(
+                    f"piece {i} of the LED ring section at "
+                    f"{math.degrees(angle):.1f} degrees strays {error:.2g} from "
+                    f"its points, more than RING_FIT_TOLERANCE "
+                    f"{RING_FIT_TOLERANCE:g}"
+                )
+            poles.extend(fitted if not poles else fitted[1:])
+        if math.dist(poles[0], poles[-1]) > 1e-9:
+            raise ValueError(
+                f"the LED ring section at {math.degrees(angle):.1f} degrees "
+                f"does not close"
+            )
+        cos_a, sin_a = math.cos(angle), math.sin(angle)
+        rows.append([(wx + r * cos_a, wy + r * sin_a, z) for r, z in poles])
+
+    u_knots, joints = [0.0] * 4, [0.0]
+    for m in spans:
+        start = joints[-1]
+        u_knots += [start + k for k in range(1, m)] + [start + m] * 3
+        joints.append(start + m)
+    u_knots.append(joints[-1])
+
+    # Periodic interpolation through the stations: (c[k-1] + 4c[k] + c[k+1])/6
+    # is the value at station k.
+    places = np.array(rows).reshape(count, -1)
+    eye = np.eye(count)
+    ring = (4 * eye + np.roll(eye, 1, axis=1) + np.roll(eye, -1, axis=1)) / 6
+    c = np.linalg.solve(ring, places)
+    # One period of that spline is a clamped one with a knot at each station,
+    # and RING_STATION_SPANS only adds knots. So the least squares fit to dense
+    # samples of it is exact.
+    spans_v = RING_STATION_SPANS * count
+    v = np.linspace(0.0, count, 4 * spans_v + 1)
+    k = np.minimum(np.floor(v).astype(int), count - 1)
+    s = (v - k)[:, None]
+    weights = (
+        (1 - s) ** 3 / 6,
+        (3 * s**3 - 6 * s**2 + 4) / 6,
+        (-3 * s**3 + 3 * s**2 + 3 * s + 1) / 6,
+        s**3 / 6,
+    )
+    values = sum(w * c[(k + j - 1) % count] for j, w in enumerate(weights))
+    v_knots = (
+        [0.0] * 4
+        + [count * i / spans_v for i in range(1, spans_v)]
+        + [float(count)] * 4
+    )
+    v_poles = np.linalg.lstsq(_basis(v_knots, v), values, rcond=None)[0]
+    poles = v_poles.reshape(spans_v + 3, -1, 3).transpose(1, 0, 2)
+
+    patches = _bspline_patches(
+        poles.tolist(),
+        u_knots,
+        v_knots,
+        u_breaks=joints,
+        v_breaks=[float(i) for i in range(0, count + 1, RING_PATCH_STATIONS)],
+    )
+    body = Solid(Shell(patches))
+    if not body.is_valid or body.volume <= 0:
+        raise ValueError(
+            "the LED ring band did not close into a valid solid. A section "
+            "that runs counterclockwise turns it inside out"
+        )
+    return body
 
 
 def led_ring_foot_angles():
@@ -1000,12 +1184,12 @@ def led_ring_foot_angles():
 
 
 FOOT_CHORD_INSET = 0.001
-"""How far inside the band's facets the outer arc of each foot stands.
+"""How far inside the band's outer face the outer arc of each foot stands.
 
-The band is a ruled loft through LED_RING_STATIONS sections, so its outer face
-is a polygon with its corners on led_ring_face_r(). An arc on that circle
-stands past the middle of each facet, and the fuse leaves a sliver face there.
-So the arc stands this far inside the facets' own inner radius."""
+The band's outer face is a spline that stays within a micrometre of the
+circle at led_ring_insert_outer_r(). An arc on that circle would lie almost on
+the band's own face, and the fuse leaves a sliver face there. So the arc
+stands this far inside the circle."""
 
 
 def led_ring_feet():
@@ -1021,8 +1205,8 @@ def led_ring_feet():
     the face.
 
     Each foot is a sector of the band, concentric with the wheel. Its outer
-    face is an arc just inside the band's facets, see FOOT_CHORD_INSET, so it
-    follows the band's outline and nothing stands past it. The feet were boxes
+    face is an arc just inside the band's outer face, see FOOT_CHORD_INSET, so
+    it follows the band's outline and nothing stands past it. The feet were boxes
     before, and the two corners of each flat outer face stood past the band.
     RING_FOOT_W is the width at the mid radius.
 
@@ -1035,10 +1219,7 @@ def led_ring_feet():
     """
     wx, wy = board.wheel_center()
     inner = LIP_CLEAR_R
-    outer = (
-        led_ring_insert_outer_r() * math.cos(math.pi / LED_RING_STATIONS)
-        - FOOT_CHORD_INSET
-    )
+    outer = led_ring_insert_outer_r() - FOOT_CHORD_INSET
     low = BOARD_TOP + params.RING_FOOT_GAP
     high = CAVITY_FRONT + MERGE
     least = params.FAB_MIN_WALL[params.FAB_PROCESS]
@@ -1096,7 +1277,7 @@ def led_ring_insert(feet=True, flange=True):
     if flange:
         step_radius += params.RING_FLANGE_LOFT_CLEARANCE
     return _fuse(
-        _ring_loft(functools.partial(_insert_section, step_radius=step_radius)),
+        _ring_body(functools.partial(_insert_section, step_radius=step_radius)),
         *led_ring_lobes(),
         *(led_ring_feet() if feet else []),
         *([led_ring_flange()] if flange else []),

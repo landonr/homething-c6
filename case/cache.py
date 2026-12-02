@@ -34,8 +34,13 @@ import shutil
 import uuid
 from pathlib import Path
 
-from build123d import export_brep, export_stl, import_brep
+from build123d import Compound, export_brep, export_stl, import_brep
+from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
+from OCP.BRepTools import BRepTools
+from OCP.GeomAbs import GeomAbs_BSplineSurface
+from OCP.IMeshTools import IMeshTools_Parameters
 from OCP.StlAPI import StlAPI_Writer
 
 import params
@@ -48,6 +53,28 @@ STL_ANGULAR_DEFLECTION = 0.01
 """Absolute chord deflection in mm and angular deflection in radians for every
 exported STL except the backs. A relative deflection grows with the face, so the
 large curved faces of the front showed facets that PCBWay flagged as rough."""
+
+GRID_STLS = ("c6remote-ring-insert.stl", "c6remote-case-front-one-piece.stl")
+GRID_FACE_R = 1.0
+GRID_DEFLECTION = 0.0001
+"""In the two GRID_STLS, a spline face that curves tighter than GRID_FACE_R in
+mm anywhere is meshed first, without deflection control, at this chord
+deflection in mm.
+
+These are the parts that carry the ring's bore round, a spline of
+RING_BORE_ROUND. With deflection control, the mesher splits each triangle until
+the normals at its corners turn less than the angular deflection, in every
+direction at once. On the round that gives triangles a few micrometres wide,
+and millions of them. Without control, the mesher puts the nodes on a grid that
+follows the curvature in each direction, so the round keeps the same angular
+deflection with a small part of the triangles. The other faces keep deflection
+control, because the front's large faces lost volume without it.
+
+The grid leaves out the nodes that are nearer to an edge than the chord of this
+deflection. At STL_DEFLECTION that gap is about 0.1 mm of the round, and the
+triangles that fan across it step up to 12 degrees. At this value almost all
+the steps next to an edge are below 2 degrees. The values from 0.00003 to
+0.00007 gave more steps, and 0.00002 doubles the triangles."""
 
 BACK_STLS = ("c6remote-case-back.stl", "c6remote-case-back-one-piece.stl")
 BACK_STL_TOLERANCE = 0.01
@@ -282,6 +309,41 @@ def bytes_cached(name, build):
     return data
 
 
+def _mesh_parameters(control, deflection=STL_DEFLECTION):
+    p = IMeshTools_Parameters()
+    p.Deflection, p.Angle = deflection, STL_ANGULAR_DEFLECTION
+    p.Relative, p.InParallel = False, True
+    p.ControlSurfaceDeflection = control
+    return p
+
+
+def _grid_faces(shape):
+    """The spline faces of `shape` that curve tighter than GRID_FACE_R at any
+    point of a 7 by 7 grid across their parameter range."""
+    found = []
+    for face in shape.faces():
+        surface = BRepAdaptor_Surface(face.wrapped)
+        if surface.GetType() != GeomAbs_BSplineSurface:
+            continue
+        u0, u1 = surface.FirstUParameter(), surface.LastUParameter()
+        v0, v1 = surface.FirstVParameter(), surface.LastVParameter()
+        props = BRepLProp_SLProps(surface, 2, 1e-7)
+        for i in range(7):
+            for j in range(7):
+                props.SetParameters(
+                    u0 + (u1 - u0) * (i + 0.5) / 7, v0 + (v1 - v0) * (j + 0.5) / 7
+                )
+                if props.IsCurvatureDefined() and max(
+                    abs(props.MaxCurvature()), abs(props.MinCurvature())
+                ) > 1 / GRID_FACE_R:
+                    found.append(face)
+                    break
+            else:
+                continue
+            break
+    return found
+
+
 def _write_stl(shape, dest):
     if dest.name in BACK_STLS:
         export_stl(
@@ -291,10 +353,22 @@ def _write_stl(shape, dest):
             angular_tolerance=params.BACK_STL_ANGULAR_TOLERANCE,
         )
         return
-    # Raw OCP because build123d's export_stl always meshes with a relative deflection.
-    BRepMesh_IncrementalMesh(
-        shape.wrapped, STL_DEFLECTION, False, STL_ANGULAR_DEFLECTION, True
-    ).Perform()
+    # Raw OCP because build123d's export_stl always meshes with a relative
+    # deflection.
+    if dest.name in GRID_STLS:
+        BRepTools.Clean_s(shape.wrapped)
+        grid = _grid_faces(shape)
+        if grid:
+            BRepMesh_IncrementalMesh(
+                Compound(grid).wrapped, _mesh_parameters(False, GRID_DEFLECTION)
+            ).Perform()
+        # This pass keeps the meshes of the grid faces and of their edges, so
+        # each neighbour takes the same nodes along a shared edge.
+        BRepMesh_IncrementalMesh(shape.wrapped, _mesh_parameters(True)).Perform()
+    else:
+        BRepMesh_IncrementalMesh(
+            shape.wrapped, STL_DEFLECTION, False, STL_ANGULAR_DEFLECTION, True
+        ).Perform()
     writer = StlAPI_Writer()
     writer.ASCIIMode = False
     if not writer.Write(shape.wrapped, str(dest)):

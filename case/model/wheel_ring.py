@@ -309,11 +309,13 @@ def led_ring_flange_z():
     return bottom, bottom + params.RING_FLANGE_T
 
 
-def led_ring_flange():
-    """The annular flange below the visible seam, with overlap into the band."""
+def led_ring_flange(reach=0.0):
+    """The annular flange below the visible seam, with overlap into the band.
+    `reach` runs its inner face that far inside LIP_CLEAR_R, see
+    _ring_support()."""
     x, y = board.wheel_center()
     bottom, top = led_ring_flange_z()
-    root = LIP_CLEAR_R
+    root = LIP_CLEAR_R - reach
     return _cut(
         _hole(x, y, 2 * led_ring_flange_outer_r(), bottom, top),
         _hole(x, y, 2 * root, bottom - MERGE, top + MERGE),
@@ -1192,7 +1194,7 @@ the band's own face, and the fuse leaves a sliver face there. So the arc
 stands this far inside the circle."""
 
 
-def led_ring_feet():
+def led_ring_feet(top=None, reach=0.0):
     """Feet under the insert that catch it if its bond fails.
 
     Each lobe tucks under a land of shell, so the part cannot pass forward
@@ -1214,14 +1216,16 @@ def led_ring_feet():
     edge, which stands further in. The band is above the ENC1 lip and clears it
     on height. A foot passes the lip, so it answers to the rotating envelope.
 
-    They go MERGE into the insert's underside and do not only touch it, so the
-    fuse has volume to work with.
+    Without `top`, they go MERGE into the insert's underside and do not only
+    touch it, so the fuse has volume to work with. With `top`, each foot stops
+    at that height. `reach` runs the inner face that far inside LIP_CLEAR_R,
+    on the same bearings. led_ring_insert() uses both, see _ring_support().
     """
     wx, wy = board.wheel_center()
     inner = LIP_CLEAR_R
     outer = led_ring_insert_outer_r() - FOOT_CHORD_INSET
     low = BOARD_TOP + params.RING_FOOT_GAP
-    high = CAVITY_FRONT + MERGE
+    high = CAVITY_FRONT + MERGE if top is None else top
     least = params.FAB_MIN_WALL[params.FAB_PROCESS]
     if outer - inner < least:
         raise ValueError(
@@ -1234,7 +1238,11 @@ def led_ring_feet():
     with BuildSketch(Plane.XZ) as profile:
         with BuildLine():
             Polyline(
-                (inner, low), (outer, low), (outer, high), (inner, high), close=True
+                (inner - reach, low),
+                (outer, low),
+                (outer, high),
+                (inner - reach, high),
+                close=True,
             )
         make_face()
     foot = revolve(profile.sketch, Axis.Z, revolution_arc=math.degrees(2 * half))
@@ -1279,9 +1287,39 @@ def led_ring_insert(feet=True, flange=True):
     return _fuse(
         _ring_body(functools.partial(_insert_section, step_radius=step_radius)),
         *led_ring_lobes(),
-        *(led_ring_feet() if feet else []),
-        *([led_ring_flange()] if flange else []),
+        *_ring_support(feet, flange),
     )
+
+
+def _ring_support(feet, flange):
+    """[Solid]: the feet and the flange of led_ring_insert(), joined, with one
+    inner face on LIP_CLEAR_R.
+
+    The feet and the flange each have their inner face on LIP_CLEAR_R. When
+    each part was fused on with its own face there, the faces lay on one
+    cylinder in pieces. The flange with the feet fused on one at a time was
+    invalid after the fifth foot. A box cut from the insert raised the
+    tolerance of a seam between those faces to about 4 mm, and the cuts after
+    it came back empty. So checks/wheel_ring.py read the ring as missing
+    between 180 and 260 degrees.
+
+    So the parts reach MERGE inside LIP_CLEAR_R, and one cylinder cuts them
+    back to it after the fuse. With the flange, each foot stops on the
+    flange's underside, so no two inner faces overlap. The flange covers the
+    whole foot in plan, so the foot only loses the ledge that it put under the
+    band's inner step."""
+    parts = []
+    if feet:
+        top = led_ring_flange_z()[0] if flange else None
+        parts += led_ring_feet(top, reach=MERGE)
+    if flange:
+        parts.append(led_ring_flange(reach=MERGE))
+    if not parts:
+        return []
+    wx, wy = board.wheel_center()
+    low = BOARD_TOP + params.RING_FOOT_GAP - MERGE
+    high = max(CAVITY_FRONT, led_ring_flange_z()[1]) + 2 * MERGE
+    return [_cut(_fuse(*parts), _hole(wx, wy, 2 * LIP_CLEAR_R, low, high))]
 
 
 def led_ring_channel(fdm=False):

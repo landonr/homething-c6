@@ -25,7 +25,7 @@ import board
 import cache
 import params
 
-from .backform import back_form
+from .backform import back_body
 from .caps import _key_prism, cap_counterbore, cap_face_hole, cap_face_hole_lead_in
 from .hardware import (
     end_screw_block,
@@ -63,7 +63,6 @@ from .stack import (
     LAP_OUT,
     MERGE,
     SHELL_SEAM,
-    SHELL_BACK,
     SHELL_FRONT,
     SKIRT_BOTTOM,
     SKIRT_OUT,
@@ -622,19 +621,11 @@ def back_shell(one_piece=False):
     print of it blinds U2, so a Somos Ledo or other opaque back must use the
     two-part build.
     """
-    inner, outer = _profiles()
-    form = back_form(0, 0)
+    exterior = back_body(0, 0, 0, SHELL_SEAM)
     # Inset by the wall and lifted by the floor, so the shell keeps its thickness
     # around the rounded corner instead of thinning into it.
-    cavity = back_form(params.WALL, params.FLOOR, params.FLOOR)
-
-    exterior = _isect(_slab(outer, SHELL_BACK, SHELL_SEAM), form)
-    shell = _cut(
-        exterior,
-        _isect(_slab(inner, SHELL_BACK, SHELL_SEAM + 1), cavity),
-        *skirt_relief(),
-        *seam_shadow(),
-    )
+    cavity = back_body(params.WALL, params.FLOOR, params.FLOOR, SHELL_SEAM + 1)
+    shell = _cut(exterior, cavity, *skirt_relief(), *seam_shadow())
 
     # U2 receives through this shell's floor. Its opening and inside flange
     # rebate stay back-only; D1 and USB retain their shared end-wall cuts.

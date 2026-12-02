@@ -6,21 +6,20 @@ ShapeLists that a later boolean silently throws away, and each of these three
 is the version that stays one solid.
 """
 
+import functools
 import math
 
 from build123d import (
-    BuildLine,
-    BuildSketch,
     Cone,
     Cylinder,
     Edge,
     Face,
     Kind,
-    Polyline,
     Pos,
     RectangleRounded,
+    Vector,
+    Wire,
     extrude,
-    make_face,
 )
 
 import board
@@ -151,24 +150,283 @@ def _squircle_points(cx, cy, ax, ay, n, count):
     return out
 
 
-def _convex_hull(points):
-    """Convex hull of (x, y) points, counter-clockwise, without collinear
-    points (Andrew's monotone chain)."""
-    pts = sorted(set(points))
+@functools.cache
+def _squircle_parameters(n, count):
+    """Spline parameter of each of the `count` _squircle_points() of a unit,
+    square-aspect superellipse, closed: the cumulative chord length.
 
-    def turn(o, a, b):
-        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    Chord length scales with the curve, so one list serves every size and every
+    centre. A lifted ring gets the same list from its plan points, so its plan
+    projection is the flat spline itself: interpolation at fixed parameters is
+    linear in the data, and x and y do not see z.
+    """
+    points = _squircle_points(0.0, 0.0, 1.0, 1.0, n, count)
+    out = [0.0]
+    for i, point in enumerate(points):
+        out.append(out[-1] + math.dist(point, points[(i + 1) % count]))
+    return tuple(out)
 
-    lower, upper = [], []
-    for p in pts:
-        while len(lower) >= 2 and turn(lower[-2], lower[-1], p) <= 0:
-            lower.pop()
-        lower.append(p)
-    for p in reversed(pts):
-        while len(upper) >= 2 and turn(upper[-2], upper[-1], p) <= 0:
-            upper.pop()
-        upper.append(p)
-    return lower[:-1] + upper[:-1]
+
+def _squircle_spline(points, n):
+    """One closed, periodic B-spline edge through `points`: the
+    _squircle_points() of a square-aspect superellipse of exponent `n`, in
+    order, each (x, y) or (x, y, z).
+
+    A smooth curve rather than the polygon on the same points, so a wall built
+    on it has no facets. It passes through every point and strays well under a
+    micron from the true curve between them at KEY_SQUIRCLE_POINTS.
+    """
+    lifted = [(p[0], p[1], p[2] if len(p) > 2 else 0.0) for p in points]
+    return Edge.make_spline(
+        lifted, periodic=True, parameters=list(_squircle_parameters(n, len(points)))
+    )
+
+
+def _superellipse_support(cx, cy, half, n, angle):
+    """The point of a square-aspect superellipse furthest along the unit normal
+    at `angle`, and that furthest reach measured along the normal."""
+    ux, uy = math.cos(angle), math.sin(angle)
+    q = n / (n - 1)
+    norm = (abs(ux) ** q + abs(uy) ** q) ** (1 / n)
+    point = (
+        cx + half * math.copysign(abs(ux) ** (1 / (n - 1)), ux) / norm,
+        cy + half * math.copysign(abs(uy) ** (1 / (n - 1)), uy) / norm,
+    )
+    return point, ux * cx + uy * cy + half * (abs(ux) ** q + abs(uy) ** q) ** (1 - 1 / n)
+
+
+HULL_DIRECTIONS = 1440
+"""Directions _superellipse_hull() first reads the winning site at. It then
+bisects each change it finds there to the exact direction, so this only has to
+be fine enough not to step over a site that wins a narrow run."""
+
+
+def _superellipse_hull(sites, n, count):
+    """The convex hull of square-aspect superellipses as one closed wire, each
+    site (x, y, half).
+
+    The hull of convex shapes runs along whichever shape reaches furthest in
+    each direction and crosses between two of them on the line tangent to
+    both. So the wire is an arc of a site's own curve for each run of
+    directions it wins, and a straight edge at each change, at the direction
+    where both reach equally far. Each arc ends tangent to the edges on either
+    side, so the outline has no corners.
+
+    Each arc is a spline through the curve's own points, at no wider a spacing
+    in the superellipse parameter than `count` points round the whole curve
+    give.
+    """
+    sites = list(sites)
+
+    def winner(angle):
+        reach = [_superellipse_support(x, y, h, n, angle)[1] for x, y, h in sites]
+        return max(range(len(sites)), key=reach.__getitem__)
+
+    def change(lo, hi, a, b):
+        """The direction between lo and hi where sites a and b reach equally."""
+        for _ in range(60):
+            mid = (lo + hi) / 2
+            ra = _superellipse_support(*sites[a], n, mid)[1]
+            rb = _superellipse_support(*sites[b], n, mid)[1]
+            lo, hi = (mid, hi) if ra >= rb else (lo, mid)
+        return (lo + hi) / 2
+
+    steps = HULL_DIRECTIONS
+    angles = [2 * math.pi * i / steps for i in range(steps)]
+    wins = [winner(a) for a in angles]
+    changes = []
+    for i in range(steps):
+        a, b = wins[i], wins[(i + 1) % steps]
+        if a != b:
+            changes.append((change(angles[i], angles[i] + 2 * math.pi / steps, a, b), a, b))
+    if not changes:
+        x, y, h = sites[wins[0]]
+        return Wire([_squircle_spline(_squircle_points(x, y, h, h, n, count), n)])
+
+    def parameter(site, point):
+        x, y, h = site
+        dx, dy = (point[0] - x) / h, (point[1] - y) / h
+        return math.atan2(
+            math.copysign(abs(dy) ** (n / 2), dy), math.copysign(abs(dx) ** (n / 2), dx)
+        )
+
+    edges = []
+    for k, (start, _, site) in enumerate(changes):
+        end, leaving, _ = changes[(k + 1) % len(changes)]
+        if leaving != site:
+            raise ValueError("superellipse hull: the winning sites do not chain")
+        if end <= start:
+            end += 2 * math.pi
+        x, y, h = sites[site]
+        a = _superellipse_support(x, y, h, n, start)[0]
+        b = _superellipse_support(x, y, h, n, end)[0]
+        t0 = parameter(sites[site], a)
+        t1 = t0 + (parameter(sites[site], b) - t0) % (2 * math.pi)
+        spans = max(2, math.ceil((t1 - t0) * count / (2 * math.pi)))
+        inner = []
+        for i in range(1, spans):
+            t = t0 + (t1 - t0) * i / spans
+            c, s = math.cos(t), math.sin(t)
+            inner.append(
+                (
+                    x + h * math.copysign(abs(c) ** (2 / n), c),
+                    y + h * math.copysign(abs(s) ** (2 / n), s),
+                    0.0,
+                )
+            )
+        edges.append(
+            Edge.make_spline(
+                [(*a, 0.0), *inner, (*b, 0.0)],
+                tangents=[
+                    (-math.sin(start), math.cos(start), 0.0),
+                    (-math.sin(end), math.cos(end), 0.0),
+                ],
+            )
+        )
+        following = changes[(k + 1) % len(changes)][2]
+        joint = _superellipse_support(*sites[following], n, end)[0]
+        if math.dist(b, joint) > 1e-9:
+            edges.append(Edge.make_line((*b, 0.0), (*joint, 0.0)))
+    return Wire(edges)
+
+
+CORNER_GAP = 1e-6
+"""Distance under which two outline ends are one point, and turn in radians
+under which the outline counts as smooth through a vertex."""
+
+
+def _outline(face):
+    """[(edge, start, end)] the outer wire of a plan face in order round it,
+    counter-clockwise, with the end of each edge that the walk enters at and
+    the end it leaves at."""
+    remaining = list(face.outer_wire().edges())
+    first = remaining.pop(0)
+    chain = [(first, first.position_at(0), first.position_at(1))]
+    while remaining:
+        end = chain[-1][2]
+        for i, edge in enumerate(remaining):
+            a, b = edge.position_at(0), edge.position_at(1)
+            if (a - end).length < CORNER_GAP:
+                chain.append((edge, a, b))
+                break
+            if (b - end).length < CORNER_GAP:
+                chain.append((edge, b, a))
+                break
+        else:
+            raise ValueError("plan face outline does not close")
+        remaining.pop(i)
+    points = []
+    for edge, a, _ in chain:
+        ahead = (edge.position_at(0) - a).length < CORNER_GAP
+        points += [edge.position_at(k / 4 if ahead else 1 - k / 4) for k in range(4)]
+    area = sum(p.X * q.Y - q.X * p.Y for p, q in zip(points, points[1:] + points[:1]))
+    if area < 0:
+        chain = [(edge, b, a) for edge, a, b in reversed(chain)]
+    return chain
+
+
+def _heading(edge, start, point):
+    """Unit tangent of `edge` at `point`, pointing the way the outline walks
+    it from `start`."""
+    tangent = edge.tangent_at(point)
+    ahead = (edge.position_at(0) - start).length < CORNER_GAP
+    return tangent if ahead else -tangent
+
+
+def _roll_corner(chain, i, radius, inward=1):
+    """`chain` from _outline() with the convex corner after edge `i` rounded
+    by a disc of `radius` rolled inside the face, or None when the disc cannot
+    roll along edge `i` there. `inward` is 1 when the face lies left of the
+    walk and -1 when it lies right.
+
+    The disc rolls along edge `i` toward the corner until it first touches the
+    outline after the corner. A short edge after the corner can drop out, so
+    the arc can end on a later edge or on a vertex. `_round_corners` tries the
+    mirror image, rolling along the edge after the corner, when this fails.
+    """
+    count = len(chain)
+    edge, start, corner = chain[i]
+    others, run = [], 0.0
+    for k in range(1, count):
+        other = chain[(i + k) % count]
+        others.append((i + k) % count)
+        run += other[0].length
+        if run > 4 * radius:
+            break
+
+    near, far_end = edge.param_at_point(corner), edge.param_at_point(start)
+
+    def centre(t):
+        point = edge.position_at(near + (far_end - near) * t)
+        heading = _heading(edge, start, point)
+        return point, point + Vector(-heading.Y, heading.X, 0) * (inward * radius)
+
+    def gap(t):
+        _, c = centre(t)
+        return min(chain[k][0].distance_to(c) for k in others) - radius
+
+    if gap(0.0) >= 0 or gap(1.0) <= 0:
+        return None
+    lo, hi = 0.0, 1.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if gap(mid) < 0 else (lo, mid)
+    touch, c = centre(hi)
+    reach = min(others, key=lambda k: chain[k][0].distance_to(c))
+    far = chain[reach][0].distance_to_with_closest_points(c)[1]
+    bend = ((touch + far) / 2 - c).normalized() * radius + c
+    out = []
+    for k in range(count):
+        e, a, b = chain[k]
+        if k == i:
+            out.append((e.trim(a, touch), a, touch))
+            out.append((Edge.make_three_point_arc(touch, bend, far), touch, far))
+        elif k == reach:
+            if (b - far).length >= CORNER_GAP:
+                kept = e if (a - far).length < CORNER_GAP else e.trim(far, b)
+                out.append((kept, far, b))
+        elif k not in others[: others.index(reach)]:
+            out.append((e, a, b))
+    return out
+
+
+def _mirror(chain):
+    """The same outline walked the other way, so `_roll_corner` can roll the
+    disc along the edge after a corner."""
+    return [(edge, b, a) for edge, a, b in reversed(chain)]
+
+
+def _round_corners(face, radius):
+    """`face` with every convex corner of its outline rounded the way a disc of
+    `radius` rolled round the inside rounds it. Concave corners stay sharp.
+
+    The result is the morphological opening of the face, for an outline whose
+    smooth runs curve no tighter than `radius`. It is built here from the
+    face's own edges and arcs, because a 2D offset of a spline outline comes
+    back in short offset curves, and a second offset of those fails.
+    """
+    chain = _outline(face)
+    for _ in range(4 * len(chain)):
+        corner = None
+        for i, (edge, start, end) in enumerate(chain):
+            nxt, nstart, _ = chain[(i + 1) % len(chain)]
+            t_in = _heading(edge, start, end)
+            t_out = _heading(nxt, nstart, nstart)
+            turn = math.atan2(t_in.X * t_out.Y - t_in.Y * t_out.X, t_in.dot(t_out))
+            if turn > CORNER_GAP:
+                corner = i
+                break
+        if corner is None:
+            return Face(Wire([edge for edge, _, _ in chain]))
+        rolled = _roll_corner(chain, corner, radius)
+        if rolled is None:
+            back = _mirror(chain)
+            rolled = _roll_corner(back, (len(chain) - 2 - corner) % len(chain), radius, -1)
+            if rolled is None:
+                raise ValueError("no disc of this radius rounds the corner")
+            rolled = _mirror(rolled)
+        chain = rolled
+    raise ValueError("rounding the corners did not converge")
 
 
 def _squircle_prism(x, y, size, n, count, z0, z1):
@@ -182,10 +440,11 @@ def _squircle_prism(x, y, size, n, count, z0, z1):
     apart on the axes, and nowhere around the curve are they closer than that,
     so the axis figure is the worst case exactly as it was for a rounded
     square.
+
+    The wall is one smooth spline through the `count` points, not a polygon
+    on them, so it has no facets. The spline through points scaled about the
+    centre is the spline scaled, so every size is still the same curve.
     """
     half = size / 2
-    with BuildSketch() as sketch:
-        with BuildLine():
-            Polyline(*_squircle_points(x, y, half, half, n, count), close=True)
-        make_face()
-    return _slab(sketch.sketch.faces()[0], z0, z1)
+    edge = _squircle_spline(_squircle_points(x, y, half, half, n, count), n)
+    return _slab(Face(Wire([edge])), z0, z1)

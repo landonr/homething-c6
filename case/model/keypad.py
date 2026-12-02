@@ -13,6 +13,7 @@ import math
 from collections import namedtuple
 
 from build123d import (
+    Axis,
     Box,
     BuildLine,
     BuildSketch,
@@ -28,6 +29,7 @@ from build123d import (
     Shell,
     Solid,
     Wire,
+    chamfer,
     extrude,
     fillet,
     loft,
@@ -42,17 +44,18 @@ import params
 from .cap_marks import keytop_mark_faces, mark_cutters
 from .mic import mic_duct_or, mic_port
 from .shape import (
-    _convex_hull,
     _cut,
     _face_reach,
     _fuse,
     _hole,
     _isect,
     _offset_face,
+    _round_corners,
     _rounded_prism,
     _slab,
     _squircle_points,
     _squircle_prism,
+    _superellipse_hull,
 )
 from .stack import (
     CAP_BOTTOM,
@@ -1994,7 +1997,8 @@ def pad_lobe_face(name, v2=False, tabs=True):
 
     The outline is the convex hull of the keycap superellipse, KEY_SQUIRCLE_N,
     drawn at each site's half size. So every corner is the corner cap's flange
-    curve grown by PAD_MARGIN, and the straight runs join the outer keys.
+    curve grown by PAD_MARGIN, and the straight runs join the outer keys
+    tangent to both, so the outline is smooth and its walls have no facets.
 
     Where pad_mic_notch() says the mic clearance circle reaches the lobe, the
     lobe loses that circle, and the two corners where it meets the top edge
@@ -2006,18 +2010,11 @@ def pad_lobe_face(name, v2=False, tabs=True):
 
     The tabs go on after the clip. Each ends on the PAD_FIT line itself, and a
     clip edge that lies on a face edge leaves a sliver."""
-    points = [
-        point
-        for x, y, half in _lobe_sites(name, v2)
-        for point in _squircle_points(
-            x, y, half, half, params.KEY_SQUIRCLE_N, params.KEY_SQUIRCLE_POINTS
+    contour = Face(
+        _superellipse_hull(
+            _lobe_sites(name, v2), params.KEY_SQUIRCLE_N, params.KEY_SQUIRCLE_POINTS
         )
-    ]
-    with BuildSketch() as sketch:
-        with BuildLine():
-            Polyline(*_convex_hull(points), close=True)
-        make_face()
-    contour = sketch.sketch.faces()[0]
+    )
     y1 = pad_lobe_box(name, v2)[3]
     if pad_mic_notch(name, v2):
         mx, my = mic_port()
@@ -2035,10 +2032,8 @@ def pad_lobe_face(name, v2=False, tabs=True):
     for keepout in pad_keepouts():
         contour = max((contour - keepout).faces(), key=lambda face: face.area)
     if contour.area < whole - 1e-6:
-        # Shrink then regrow by the radius: this rounds only the convex corners.
-        r = params.PAD_JOIN_RADIUS
-        shrunk = Face(contour.outer_wire().offset_2d(-r, kind=Kind.ARC))
-        contour = Face(shrunk.outer_wire().offset_2d(r, kind=Kind.ARC))
+        # A disc rolled round the inside rounds only the convex corners.
+        contour = _round_corners(contour, params.PAD_JOIN_RADIUS)
     clipped = extrude(contour, amount=1, dir=(0, 0, 1)) & extrude(
         _pad_limit(), amount=1, dir=(0, 0, 1)
     )
@@ -2437,11 +2432,10 @@ def _pad_lobe(
             f"{params.PAD_MARGIN:.2f}, so it cuts under the outer keytops"
         )
     if fdm and grooves and name == "grid" and c > 0:
-        body = _fuse(
-            _slab(face, PAD_WEB_BOTTOM, PAD_WEB_TOP - c),
-            # The lobe face points -Z, so the taper needs an explicit +Z.
-            extrude(Pos(0, 0, PAD_WEB_TOP - c) * face, amount=c, dir=(0, 0, 1), taper=45),
-        )
+        # A tapered extrude of the spline outline meshes non-manifold at the
+        # tab roots. A chamfer on the top edges is the same 45 degree cut.
+        top = body.faces().sort_by(Axis.Z)[-1]
+        body = chamfer(top.outer_wire().edges(), c)
     if skirt:
         body = _fuse(body, pad_skirt(name) if skirt_part is None else skirt_part)
     raised = []

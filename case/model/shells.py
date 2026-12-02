@@ -13,8 +13,6 @@ from build123d import (
     Polygon,
     Rectangle,
     RectangleRounded,
-    Shell,
-    Solid,
     Compound,
     chamfer,
     extrude,
@@ -667,19 +665,17 @@ def _cap_face_hole_cut(ref, fdm=False):
 
     The recessed front meets a key hole at different Z around its perimeter,
     so a post-boolean edge chamfer is a fragmented non-planar loop that OCCT
-    cannot chamfer reliably. Build a triangulated taper from the face height at
-    each outline point instead. The straight prism beneath it preserves the
-    guide and the counterbore shoulder preserves the cap's retention.
+    cannot chamfer reliably. Build a ruled taper on the face height at each
+    outline point instead. The straight prism beneath it preserves the guide
+    and the counterbore shoulder preserves the cap's retention.
 
-    The triangles come from cap_face_hole_lead_in(), which counterbore_land()
-    also reads, so the land arithmetic sees the surface this cut leaves.
+    The taper is cap_face_hole_lead_in(), whose slope counterbore_land() also
+    reads, so the land arithmetic sees the surface this cut leaves.
     """
     x, y = board.components()[ref][:2]
-    taper = Solid(
-        Shell([Polygon(*corners) for _, corners in cap_face_hole_lead_in(ref, fdm)])
-    )
     return _fuse(
-        _key_prism(x, y, cap_face_hole(ref), CAVITY_FRONT - 1, SHELL_FRONT + 1), taper
+        _key_prism(x, y, cap_face_hole(ref), CAVITY_FRONT - 1, SHELL_FRONT + 1),
+        cap_face_hole_lead_in(ref, fdm),
     )
 
 

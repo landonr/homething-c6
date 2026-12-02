@@ -605,11 +605,11 @@ of a half width out, so a lower exponent pulls the corner in rather than
 pushing it out, and counterbore_dish_margin() reads slightly more room than it
 did at four."""
 KEY_SQUIRCLE_POINTS = 64
-"""Points a keycap's own superellipse is drawn through, closed. Half what a
-recess rim uses for a shape a quarter the size, so the chord is finer here than
-there while the front shell still gains a manageable number of faces: every cap
-puts two of these prisms in the shell as its counterbore and its face hole, and
-they are the busiest cuts in the plate."""
+"""Points a keycap's own superellipse is drawn through, closed. Each width of
+the cap chain, the face-hole lead-in and each corner of a pad lobe is one smooth
+spline through these points, not a polygon on them, so the walls have no facets.
+At this count the spline strays under a micron from the true curve, where the
+polygon's chords cut in by about 7 microns on a full-size key."""
 KEY_CLEARANCE = 0.3
 """Gap per side between whatever comes through a key hole and the hole itself.
 The SW1 and SW2 moulded keytops only. The nine rigid caps are gapped by

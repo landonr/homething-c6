@@ -34,11 +34,9 @@ import shutil
 import uuid
 from pathlib import Path
 
-from build123d import export_brep, export_stl, import_brep
+from build123d import export_brep, import_brep
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.StlAPI import StlAPI_Writer
-
-import params
 
 HERE = Path(__file__).resolve().parent
 CACHE = HERE / ".cache"
@@ -46,15 +44,8 @@ CACHE = HERE / ".cache"
 STL_DEFLECTION = 0.002
 STL_ANGULAR_DEFLECTION = 0.01
 """Absolute chord deflection in mm and angular deflection in radians for every
-exported STL except the backs. A relative deflection grows with the face, so the
-large curved faces of the front showed facets that PCBWay flagged as rough."""
-
-BACK_STLS = ("c6remote-case-back.stl", "c6remote-case-back-one-piece.stl")
-BACK_STL_TOLERANCE = 0.01
-"""Relative linear tolerance for the two backs, with BACK_STL_ANGULAR_TOLERANCE.
-A finer mesh of the back leaves open and non-manifold edges at the micro-faces of
-the USB boot rim. A relative 0.001 also scatters points across the long ruled
-faces of the back's loft, and their normals show as a row of bright facets."""
+exported STL. A relative deflection grows with the face, so the large curved
+faces of the front showed facets that PCBWay flagged as rough."""
 
 CACHE_KEEP = 4
 """How many key directories to keep, the live one included.
@@ -283,14 +274,6 @@ def bytes_cached(name, build):
 
 
 def _write_stl(shape, dest):
-    if dest.name in BACK_STLS:
-        export_stl(
-            shape,
-            str(dest),
-            tolerance=BACK_STL_TOLERANCE,
-            angular_tolerance=params.BACK_STL_ANGULAR_TOLERANCE,
-        )
-        return
     # Raw OCP because build123d's export_stl always meshes with a relative deflection.
     BRepMesh_IncrementalMesh(
         shape.wrapped, STL_DEFLECTION, False, STL_ANGULAR_DEFLECTION, True

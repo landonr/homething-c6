@@ -35,17 +35,26 @@ import uuid
 from pathlib import Path
 
 from build123d import export_brep, export_stl, import_brep
+from OCP.BRepMesh import BRepMesh_IncrementalMesh
+from OCP.StlAPI import StlAPI_Writer
 
 import params
 
 HERE = Path(__file__).resolve().parent
 CACHE = HERE / ".cache"
 
-STL_TOLERANCE = 0.01
-STL_ANGULAR_TOLERANCE = 0.05
-"""Mesh settings for every exported STL. The build123d default linear tolerance
-of 0.001 scatters points across the long ruled faces of the back's loft. Their
-normals then tilt enough to show as a row of bright facets."""
+STL_DEFLECTION = 0.002
+STL_ANGULAR_DEFLECTION = 0.01
+"""Absolute chord deflection in mm and angular deflection in radians for every
+exported STL except the backs. A relative deflection grows with the face, so the
+large curved faces of the front showed facets that PCBWay flagged as rough."""
+
+BACK_STLS = ("c6remote-case-back.stl", "c6remote-case-back-one-piece.stl")
+BACK_STL_TOLERANCE = 0.01
+"""Relative linear tolerance for the two backs, with BACK_STL_ANGULAR_TOLERANCE.
+A finer mesh of the back leaves open and non-manifold edges at the micro-faces of
+the USB boot rim. A relative 0.001 also scatters points across the long ruled
+faces of the back's loft, and their normals show as a row of bright facets."""
 
 CACHE_KEEP = 4
 """How many key directories to keep, the live one included.
@@ -273,32 +282,36 @@ def bytes_cached(name, build):
     return data
 
 
-def export_stl_cached(shape, dest):
-    """Write dest, from the cached bytes if this shape has been meshed before."""
-    dest = Path(dest)
-    angular_tolerance = (
-        params.BACK_STL_ANGULAR_TOLERANCE
-        if dest.name in ("c6remote-case-back.stl", "c6remote-case-back-one-piece.stl")
-        else STL_ANGULAR_TOLERANCE
-    )
-    if not enabled():
+def _write_stl(shape, dest):
+    if dest.name in BACK_STLS:
         export_stl(
             shape,
             str(dest),
-            tolerance=STL_TOLERANCE,
-            angular_tolerance=angular_tolerance,
+            tolerance=BACK_STL_TOLERANCE,
+            angular_tolerance=params.BACK_STL_ANGULAR_TOLERANCE,
         )
+        return
+    # Raw OCP because build123d's export_stl always meshes with a relative deflection.
+    BRepMesh_IncrementalMesh(
+        shape.wrapped, STL_DEFLECTION, False, STL_ANGULAR_DEFLECTION, True
+    ).Perform()
+    writer = StlAPI_Writer()
+    writer.ASCIIMode = False
+    if not writer.Write(shape.wrapped, str(dest)):
+        raise RuntimeError(f"STL write failed: {dest}")
+
+
+def export_stl_cached(shape, dest):
+    """Write dest, from the cached bytes if this shape has been meshed before."""
+    dest = Path(dest)
+    if not enabled():
+        _write_stl(shape, dest)
         return
     blob = _dir() / dest.name
     if blob.exists():
         shutil.copyfile(blob, dest)
         return
-    export_stl(
-        shape,
-        str(dest),
-        tolerance=STL_TOLERANCE,
-        angular_tolerance=angular_tolerance,
-    )
+    _write_stl(shape, dest)
     _open_for_write()
     partial = _partial(blob)
     shutil.copyfile(dest, partial)

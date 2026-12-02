@@ -41,11 +41,13 @@ from OCP.StlAPI import StlAPI_Writer
 HERE = Path(__file__).resolve().parent
 CACHE = HERE / ".cache"
 
-STL_DEFLECTION = 0.002
-STL_ANGULAR_DEFLECTION = 0.01
+STL_DEFLECTION = 0.005
+STL_ANGULAR_DEFLECTION = 0.03
 """Absolute chord deflection in mm and angular deflection in radians for every
 exported STL. A relative deflection grows with the face, so the large curved
-faces of the front showed facets that PCBWay flagged as rough."""
+faces of the front showed facets that PCBWay flagged as rough. The angular
+deflection sets the file size: 0.01 rad made each back about 170 MB, and 0.05
+rad brought back facet steps near the ones PCBWay flagged."""
 
 CACHE_KEEP = 4
 """How many key directories to keep, the live one included.

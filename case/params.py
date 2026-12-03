@@ -1340,6 +1340,9 @@ twice the tolerance that PCBWay publishes for SLS. The lip keeps 0.755.
 The value is four 0.2 mm layers. FDM_PAD_GROOVE_DEPTH is two, so the printed
 pad keeps its 0.4 hinge on whole layers.
 """
+TPU_PAD_WEB_T = 1.0
+"""Thickness of the V3 TPU web. Its top stays at PAD_WEB_TOP, so it lowers
+only the web underside and leaves the enclosure ceiling unchanged."""
 PAD_SKIRT_T = 1.2
 """Width of the moulded pad's skirt wall, measured inward from the lobe outer edge.
 
@@ -2006,6 +2009,9 @@ LEGEND_DEPTH = 0.2
 FDM_OUTLINE_DEPTH so the legends and the front's outline groove are the same
 shallow line. Width is LEGEND_STROKE_W's concern. Bounded above by CAP_TOP_T,
 which shrank to 1.0 when the face flattened and left less roof to spend."""
+TPU_LEGEND_DEPTH = 0.5
+"""Depth of legends on the V3 TPU pad keytops, as requested for legibility.
+Rigid caps and other pad legends keep LEGEND_DEPTH."""
 LEGEND_STROKE_W = 0.6
 """Line weight of every legend, matching FDM_OUTLINE_W: one extrusion wide, so
 an FDM slicer resolves each line as a single pass. Font glyphs are drawn as

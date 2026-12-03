@@ -402,7 +402,9 @@ def _pad_skirt_depth(s):
 @_check("keypad")
 def _pad_clears_board(s):
     problems, line = pad_clears_board(s.pad)
-    more, fdm_line = pad_clears_board(s.pad_tpu)
+    more, fdm_line = pad_clears_board(
+        s.pad_tpu, web_bottom=case.PAD_WEB_TOP - params.TPU_PAD_WEB_T
+    )
     problems.extend(f"TPU pad: {problem}" for problem in more)
     return _report(problems, f"moulded: {line}. TPU: {fdm_line}")
 
@@ -434,10 +436,15 @@ def _pad_isolation_grooves(s):
 @_check("keypad")
 def _tpu_pad_plain_web(s):
     problems = plain_web_problems(s.pad, "moulded pad")
-    problems.extend(plain_web_problems(s.pad_tpu, "TPU pad"))
+    problems.extend(plain_web_problems(
+        s.pad_tpu,
+        "TPU pad",
+        case.PAD_WEB_TOP - params.TPU_PAD_WEB_T,
+    ))
     return _report(
         problems,
-        "the moulded pad and the one-piece TPU pad have a plain web with square edges: "
+        f"the moulded pad has a {params.PAD_WEB_T:.2f} mm web and the TPU pad has a "
+        f"{params.TPU_PAD_WEB_T:.2f} mm web with square edges: "
         "no grooves along the grid lines and no chamfer on the outer top edge",
     )
 
@@ -543,12 +550,13 @@ def _tpu_keytops_are_attached(s):
 def _blank_tpu_pads(s):
     v2_twin = case.button_pad(fdm=True, skirt=True, grooves=False, v2=True)
     problems, lines = blank_tpu_pads([
-        ("TPU pad", s.pad_tpu_blank, s.pad_tpu, []),
+        ("TPU pad", s.pad_tpu_blank, s.pad_tpu, [], params.TPU_LEGEND_DEPTH),
         (
             "V2 TPU pad",
             s.pad_tpu_v2_blank,
             v2_twin,
             [("V2 lobe", case.legacy_top_pad(skirt=True, legend=False))],
+            params.LEGEND_DEPTH,
         ),
     ])
     return _report(

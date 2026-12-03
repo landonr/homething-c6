@@ -2163,12 +2163,12 @@ def fdm_mark_faces(ref, blank=None):
     return keytop_mark_faces(ref, blank)
 
 
-def fdm_legend_solids(ref, blank=None):
+def fdm_legend_solids(ref, blank=None, legend_depth=None):
     """Cutters for legends on the fused FDM and TPU keytops."""
-    return mark_cutters(ref, fdm_mark_faces(ref, blank))
+    return mark_cutters(ref, fdm_mark_faces(ref, blank), legend_depth)
 
 
-def fdm_keycap(ref, legend=True):
+def fdm_keycap(ref, legend=True, legend_depth=None):
     """One solid keytop for the FDM pad, fused across its lobe web.
 
     It keeps the normal cap's visible superellipse, exposed-top fillet, and
@@ -2195,7 +2195,7 @@ def fdm_keycap(ref, legend=True):
     if not top_edges:
         raise ValueError(f"{ref}'s FDM keytop has no top perimeter edges to fillet")
     blank = fillet(top_edges, params.CAP_TOP_FILLET).clean()
-    return _cut(blank, *fdm_legend_solids(ref, blank)) if legend else blank
+    return _cut(blank, *fdm_legend_solids(ref, blank, legend_depth)) if legend else blank
 
 
 def _mic_clearance():
@@ -2392,11 +2392,22 @@ def button_pad(fdm=False, skirt=None, grooves=True, legend=True, v2=False):
     `grooves` applies only when `fdm` is true; False gives the FDM pad a plain grid web with no grooves and no edge chamfer.
     `legend` False leaves every printed keytop blank. `v2` swaps the second lobe for `legacy_top_pad`, so one part fits a V2 board.
     """
+    v3_tpu = fdm and skirt is True and not grooves and not v2
+    web_bottom = PAD_WEB_TOP - params.TPU_PAD_WEB_T if v3_tpu else PAD_WEB_BOTTOM
+    legend_depth = params.TPU_LEGEND_DEPTH if v3_tpu else None
     return _fuse(
         *(
             legacy_top_pad(skirt=bool(skirt), fdm=fdm, legend=legend)
             if v2 and name == "second"
-            else _pad_lobe(name, fdm, skirt=skirt, grooves=grooves, legend=legend)
+            else _pad_lobe(
+                name,
+                fdm,
+                skirt=skirt,
+                grooves=grooves,
+                legend=legend,
+                web_bottom=web_bottom,
+                legend_depth=legend_depth,
+            )
             for name, *_ in pad_lobes()
         )
     )
@@ -2412,6 +2423,8 @@ def _pad_lobe(
     skirt_part=None,
     legend=True,
     v2=False,
+    web_bottom=PAD_WEB_BOTTOM,
+    legend_depth=None,
 ):
     """Build one pad lobe. Each (x, y) in `nibs` adds a plunger to a V2 switch.
 
@@ -2423,7 +2436,7 @@ def _pad_lobe(
     """
     parts = board.components()
     face = pad_lobe_face(name, v2)
-    body = _slab(face, PAD_WEB_BOTTOM, PAD_WEB_TOP)
+    body = _slab(face, web_bottom, PAD_WEB_TOP)
     skirt = not fdm if skirt is None else skirt
     c = params.FDM_PAD_EDGE_CHAMFER
     if c > params.PAD_MARGIN + 1e-9:
@@ -2444,7 +2457,7 @@ def _pad_lobe(
         raised.append(_stem(ref))
         raised.append(plunger(x, y, extension=plunger_extension))
         if fdm:
-            raised.append(fdm_keycap(ref, legend=legend))
+            raised.append(fdm_keycap(ref, legend=legend, legend_depth=legend_depth))
     raised.extend(
         plunger(x, y, LEGACY_SWITCH_TOP, params.LEGACY_NIB_EXTENSION)
         for x, y in nibs

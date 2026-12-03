@@ -127,11 +127,12 @@ def keytop_mark_faces(ref, blank):
     return fitted_mark(ref, False, Pos(x, y), Pos(0, 0, -top) * area)
 
 
-def mark_cutters(ref, faces):
+def mark_cutters(ref, faces, depth=None):
     """Extrude planar marks into cutters with the specified deboss depth."""
     top = cap_top(ref)
+    depth = params.LEGEND_DEPTH if depth is None else depth
     return [
-        extrude(Pos(0, 0, top + MERGE) * face, amount=MERGE + params.LEGEND_DEPTH,
+        extrude(Pos(0, 0, top + MERGE) * face, amount=MERGE + depth,
                 dir=(0, 0, -1))
         for face in faces
     ]

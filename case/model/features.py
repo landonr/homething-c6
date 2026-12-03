@@ -570,15 +570,17 @@ def _back(runs, obstacles, one_piece=False):
     return out
 
 
-def _pad(fdm=False, skirt=None, grooves=True):
+def _pad(fdm=False, skirt=None, grooves=True, web_bottom=PAD_WEB_BOTTOM):
     """The button pad, one group per lobe."""
     out = []
     for lobe in keypad.pad_lobes():
-        out += _pad_lobe(*lobe, fdm=fdm, skirt=skirt, grooves=grooves)
+        out += _pad_lobe(
+            *lobe, fdm=fdm, skirt=skirt, grooves=grooves, web_bottom=web_bottom
+        )
     return out
 
 
-def _pad_lobe(name, x0, y0, x1, y1, plunger_extension=params.PLUNGER_SWITCH_EXTENSION, fdm=False, skirt=None, grooves=True, v2=False):
+def _pad_lobe(name, x0, y0, x1, y1, plunger_extension=params.PLUNGER_SWITCH_EXTENSION, fdm=False, skirt=None, grooves=True, v2=False, web_bottom=PAD_WEB_BOTTOM):
     """One pad lobe: its web, its stems and plungers, and its cuts. `v2` uses
     the V2 top pad's own outline."""
     placements = board.components()
@@ -591,7 +593,8 @@ def _pad_lobe(name, x0, y0, x1, y1, plunger_extension=params.PLUNGER_SWITCH_EXTE
             f"lobe.{name}",
             "keypad.pad_lobe_face",
             "add",
-            _slab(keypad.pad_lobe_face(name, v2), PAD_WEB_BOTTOM, PAD_WEB_TOP),
+            _slab(keypad.pad_lobe_face(name, v2), web_bottom, PAD_WEB_TOP),
+            ["TPU_PAD_WEB_T"] if web_bottom != PAD_WEB_BOTTOM else None,
         )
     ]
     skirt = not fdm if skirt is None else skirt
@@ -627,15 +630,20 @@ def _pad_lobe(name, x0, y0, x1, y1, plunger_extension=params.PLUNGER_SWITCH_EXTE
     return out
 
 
-def _keytops(refs):
+def _keytops(refs, legend_depth=None):
     """The printed FDM keytops over these switches."""
     return [
         _entry(
             f"keytop.{ref}",
             "keypad.fdm_keycap",
             "add",
-            keypad.fdm_keycap(ref),
-            ["FDM_CAP_GUIDE_CLEARANCE", "KEY_SQUIRCLE_N", "LEGEND_DEPTH", "LEGEND_STROKE_W"],
+            keypad.fdm_keycap(ref, legend_depth=legend_depth),
+            [
+                "FDM_CAP_GUIDE_CLEARANCE",
+                "KEY_SQUIRCLE_N",
+                "LEGEND_DEPTH" if legend_depth is None else "TPU_LEGEND_DEPTH",
+                "LEGEND_STROKE_W",
+            ],
         )
         for ref in refs
     ]
@@ -648,7 +656,10 @@ def _fdm_pad():
 
 def _tpu_pad():
     """The one-piece TPU pad: the FDM pad with the moulded skirt, no grooves."""
-    return _pad(fdm=True, skirt=True, grooves=False) + _keytops(board.refs("SW"))
+    web_bottom = PAD_WEB_TOP - params.TPU_PAD_WEB_T
+    return _pad(
+        fdm=True, skirt=True, grooves=False, web_bottom=web_bottom
+    ) + _keytops(board.refs("SW"), params.TPU_LEGEND_DEPTH)
 
 
 def _tpu_v2_pad():

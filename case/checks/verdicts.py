@@ -53,9 +53,6 @@ def reading():
     return cache.enabled() and not _FORCE
 
 
-KEEP = 8
-"""How many verdicts to keep for each pass, the live one included."""
-
 RUNNER = ("_run_pass", "_report")
 """The functions in checks/cli.py that shape every record."""
 

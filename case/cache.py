@@ -283,14 +283,16 @@ def _part(builder, args, kwargs):
     return name, PARTS / f"{name}.{deps.key(builder.__name__)}.brep"
 
 
-def _tag(shape, name, part_key):
-    """Remember which blob a shape is, for export_stl_cached().
+def _tag(shape, name, content):
+    """Remember which blob a shape is, for identity().
 
-    The third field is the shape itself. A moved copy shares its geometry, and
+    `content` is the hash of the blob bytes, not the key of the builder. An
+    edit that moves the key and builds the same bytes keeps the identity, so
+    the readings of that part stay. The third field is the shape itself. A moved copy shares its geometry, and
     the result of a boolean does not, so that field tells the two apart.
     """
     try:
-        shape.case_blob = (name, part_key, shape.wrapped)
+        shape.case_blob = (name, content, shape.wrapped)
     except AttributeError:
         pass
     return shape
@@ -320,17 +322,16 @@ def solid(builder):
         if not enabled():
             return builder(*args, **kwargs)
         name, blob = _part(builder, args, kwargs)
-        part_key = deps.key(builder.__name__)
         if blob.exists():
             _use(blob)
-            return _tag(import_brep(blob), name, part_key)
+            return _tag(import_brep(blob), name, file_identity(blob))
         shape = builder(*args, **kwargs)
         PARTS.mkdir(parents=True, exist_ok=True)
         partial = _partial(blob)
         export_brep(shape, partial)
         partial.replace(blob)
         _trim(PARTS, name, ".brep")
-        return _tag(shape, name, part_key)
+        return _tag(shape, name, file_identity(blob))
 
     return wrapped
 
@@ -420,10 +421,10 @@ def identity(shape):
     tag = getattr(shape, "case_blob", None)
     if tag is None or not shape.wrapped.IsPartner(tag[2]):
         return None
-    name, part_key, _ = tag
+    name, content, _ = tag
     trsf = shape.wrapped.Location().Transformation()
     place = [round(trsf.Value(row, column), 9) for row in (1, 2, 3) for column in (1, 2, 3, 4)]
-    return f"{name}\0{part_key}\0{place}"
+    return f"{name}\0{content}\0{place}"
 
 
 def file_identity(path):

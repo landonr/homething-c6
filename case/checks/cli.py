@@ -738,8 +738,10 @@ def _ir_end_lap_wall(s):
 
 @_check("shells")
 def _one_piece_front(s):
-    problems, readings = one_piece_front(
-        s.front, s.ring_insert_footless, s.front_one_piece
+    shapes = (s.front, s.ring_insert_footless, s.front_one_piece)
+    names = [cache.identity(shape) for shape in shapes]
+    problems, readings = verdicts.measured(
+        one_piece_front, "\0".join(names) if all(names) else None, *shapes
     )
     return _report(
         problems,

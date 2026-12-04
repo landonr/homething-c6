@@ -702,17 +702,17 @@ def front_shell(fdm=False, one_piece=False):
 
     - This front keeps shell material across the ring bore. The face over the
       ring follows the dish with no joint line.
-    - The lobe pockets are part of led_ring_channel(), so this front keeps
-      their material too.
-    - Each lobe stops RING_LOBE_FIT under the cavity ceiling.
-      led_ring_lobe_fills() closes that gap. They go in before the key cuts,
-      so a counterbore over a lobe stays open.
+    - This front does not cut led_ring_flange_relief(), so the flange and
+      the shell over it are one material.
+    - Outside the flange rim, the dome ring stops RING_LOBE_FIT under the
+      cavity ceiling. led_ring_lobe_fills() closes that gap. They go in before
+      the key cuts, so a counterbore over the ring stays open.
 
     The ring's inner edge takes the insert's round. led_ring_bore_round_cut()
     cuts the same led_ring_bore_round() arc that ends the insert's top.
 
-    The lobes go in after every cut, so no cut changes them and the domes stay
-    as the insert has them. The feet stay out, because a fused ring cannot come
+    The arcs of the dome ring go in after every cut, so no cut changes them
+    and the dome stays as the insert has it. The feet stay out, because a fused ring cannot come
     loose. Everything else is the recessed front's, so a cap, a pad and a back
     shell fit it.
 

@@ -59,7 +59,6 @@ from .shape import (
 )
 from .stack import (
     CAP_BOTTOM,
-    CAVITY_FRONT,
     EXTERIOR,
     FDM_FACE,
     LEGACY_SWITCH_TOP,
@@ -77,10 +76,8 @@ from .stack import (
 )
 from .wheel_ring import (
     led_ring_face_r,
-    led_ring_lobe_bearing,
-    led_ring_lobe_land_z,
-    led_ring_lobe_pocket_half,
-    led_ring_lobe_refs,
+    led_ring_flange_outer_r,
+    led_ring_flange_z,
     pad_keepouts,
 )
 
@@ -887,48 +884,37 @@ def face_plan_margin(x, y, half, samples=None):
     return min(recess_spine(py).width - abs(px - cx) for px, py in outline)
 
 
-RING_LAND_ANGLES = 25
-RING_LAND_RADII = 17
-"""How each lobe pocket's land is walked, across its own arc and out along the
-radius. Both axes, not one: the face falls along the arc as well as across it,
-and the pocket's own top rises outward at 45 degrees, so neither axis alone
-finds the thinnest point."""
+RING_RELIEF_ANGLES = 720
+RING_RELIEF_RADII = 21
+"""How the shell over the flange relief is walked, round the wheel and out
+along the radius. The face falls along the arc and across it, so neither axis
+alone finds the thinnest point."""
 
 
-def ring_land_left():
-    """Thinnest shell left over a lobe pocket, face side.
+@functools.cache
+def ring_relief_roof_left():
+    """Thinnest shell left over the ceiling of led_ring_flange_relief(), face side.
 
-    This is the one wall the recessed front still keeps over the LED ring, and
-    it is the insert's whole retention as well: each lobe's 45 degree flare
-    tucks under it, so the part cannot pass outward through the face.
+    This is the one wall the recessed front still keeps over the LED ring. The
+    insert's flange stands under it, so it is also the insert's retention.
 
-    The pocket's top is a 45 degree cone standing on led_ring_face_r() at
-    led_ring_lobe_land_z(), which is set LED_RING_FACE_ROOF under the lowest
-    the built face gets across that lobe's arc. So the land is
-    LED_RING_FACE_ROOF where the 45 starts at the lobe's worst bearing, and
-    thicker everywhere else: outward, because the face falls more slowly than
-    one in one, and along the arc, because the face rises off its own worst
-    point. What dishes the face over the ring is the wheel basin past its own
-    half axis on the diagonals, and both necks on their way to the dishes
-    either side.
-
-    The walk covers each pocket from the ring's circle out to where its 45
-    crosses the cavity ceiling, which is as far as the shell gives anything up.
+    The ceiling is flat, PCBWAY_ASSEMBLY_CLEARANCE over the flange top. So the
+    wall is thinnest where the built face dishes lowest over the annulus from
+    led_ring_face_r() out to the relief. That is near the X axis, where the
+    wheel basin runs closest to the bore.
     """
     wx, wy = board.wheel_center()
+    clearance = params.PCBWAY_ASSEMBLY_CLEARANCE
+    ceiling = led_ring_flange_z()[1] + clearance
     r0 = led_ring_face_r()
+    r1 = led_ring_flange_outer_r() + clearance
     thinnest = math.inf
-    for ref in led_ring_lobe_refs():
-        bearing = led_ring_lobe_bearing(ref)
-        half = led_ring_lobe_pocket_half(ref)
-        top = led_ring_lobe_land_z(ref)
-        reach = r0 + top - CAVITY_FRONT
-        for i in range(RING_LAND_ANGLES):
-            a = bearing - half + 2 * half * i / (RING_LAND_ANGLES - 1)
-            for j in range(RING_LAND_RADII):
-                r = r0 + (reach - r0) * j / (RING_LAND_RADII - 1)
-                x, y = wx + r * math.cos(a), wy + r * math.sin(a)
-                thinnest = min(thinnest, face_floor_at(x, y) - (top - (r - r0)))
+    for i in range(RING_RELIEF_ANGLES):
+        a = 2 * math.pi * i / RING_RELIEF_ANGLES
+        for j in range(RING_RELIEF_RADII):
+            r = r0 + (r1 - r0) * j / (RING_RELIEF_RADII - 1)
+            x, y = wx + r * math.cos(a), wy + r * math.sin(a)
+            thinnest = min(thinnest, face_floor_at(x, y) - ceiling)
     return thinnest
 
 
@@ -1848,8 +1834,9 @@ def _lobe_sites(name, v2=False):
     keeps the V3 sites. It also has to carry a nib over each V2 switch, which
     sits nearer the wheel. Each nib only needs PLUNGER_D wide plus PAD_MARGIN,
     so its site reaches that far past each V2 centre and no further. A wider
-    edge would run into the D6 lobe of the ring insert. The V2 switch bodies
-    stand past that edge, under the web, and the skirt breaks over them."""
+    edge would reach further into the ring insert's arc over D6. The V2
+    switch bodies stand past that edge, under the web, and the skirt breaks
+    over them."""
     parts = board.components()
     sites = [(*parts[ref][:2], pad_reach(ref)) for ref in island_refs(name)]
     if v2:
@@ -1892,7 +1879,7 @@ def pad_keepout_overlap(v2=False):
     `v2` reads the V2 top pad's lobe in place of the V3 second lobe.
 
     Zero when each notch is cut. The keep-outs hold the lip's rotating
-    clearance, the LEDs' sight line and the ring insert's lobes free of
+    clearance, the LEDs' sight line and the ring insert's dome ring free of
     silicone."""
     worst = 0.0
     for face in (pad_lobe_face("grid"), pad_lobe_face("second", v2)):
@@ -2367,7 +2354,7 @@ def legacy_pad_skirt():
     one still does: it pairs with a V2 board, whose parts this wall knows
     nothing about until legacy_skirt_obstacles() moves them. The V2 SW1 and SW2
     bodies stand under the lobe's wheel-side edge, so the wall opens over each.
-    An edge past them would run into the D6 lobe of the ring insert."""
+    An edge past them would reach further into the ring insert's arc over D6."""
     return _cut(
         _skirt_ring("second", PAD_SKIRT_BOTTOM, True),
         *(box for _, box in legacy_skirt_breaks()),
@@ -2478,8 +2465,9 @@ def legacy_top_pad(skirt=False, fdm=True, legend=True):
     further -Y and lower, on the back ledges. Nibs and kept plungers both
     extend LEGACY_NIB_EXTENSION below their own switch top, so the plungers
     stay SUPPORT_GAP above the nibs.
-    The lobe has its own outline, pad_lobe_box(v2=True), which reaches the nibs
-    and stops short of the ring insert's D6 lobe.
+    The lobe has its own outline, pad_lobe_box(v2=True), which reaches the nibs.
+    The nibs fall inside the V3 outline, so this lobe takes the same notch from
+    the ring insert's arc over D6.
     `skirt` adds the one-piece TPU pad's skirt, ending level with the V3 pad's
     skirt (PAD_SKIRT_BOTTOM) and broken over the V2 parts. With `fdm` false the lobe is the
     moulded pad's: plain web, stems for the separate caps, no fused keytops.

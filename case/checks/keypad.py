@@ -19,7 +19,7 @@ one short or overlong without any volume-based check noticing either.
 Pad lobes clear the wheel: the pad is two tight rectangles now and the wheel
 bore that used to sever one slab into them is gone, so what used to be
 guaranteed by a cut has to be measured instead. The lip's rotating clearance,
-the LEDs' sight line and the ring insert's lobes all depend on it. The V2 top
+the LEDs' sight line and the ring insert's dome ring all depend on it. The V2 top
 lobe has its own outline and is read too.
 
 Recesses open: the front face is genuinely dished at the floor face_floor_at()

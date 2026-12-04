@@ -498,7 +498,7 @@ def _pad_clears_wheel(s):
     return _report(
         pad_clears_wheel(s.pad),
         f"both pad lobes stay out of the wheel's keep-outs, which include the "
-        f"ring insert's lobes, and so does the V2 top lobe",
+        f"arcs of the ring insert's dome ring, and so does the V2 top lobe",
     )
 
 
@@ -787,8 +787,8 @@ def _seam_shadow_line(s):
 def _light_path(s):
     return _report(
         light_path(s.shells, s.pad, s.ring_insert),
-        "every LED has an open pad below it, open channel above it and solid "
-        "insert over that, with no shell roof left in between",
+        "every LED has an open pad and open air over it, solid insert over its "
+        "dome and through the band, with no shell roof left in between",
     )
 
 
@@ -815,8 +815,15 @@ def _led_ring(s):
 
 @_check("wheel_ring")
 def _led_ring_fit(s):
-    problems, gap = led_ring_fit(s.front, s.ring_insert)
-    return _report(problems, f"front shell clears the ring insert by {gap:.3f} mm")
+    problems, gap, roof = led_ring_fit(s.front, s.ring_insert)
+    return _report(
+        problems,
+        f"front shell clears the ring insert by {gap:.3f} mm at the band, the "
+        f"flange and the flat top along each arc of the dome ring, and keeps "
+        f"{roof:.3f} mm over the "
+        f"flange relief against FAB_MIN_WALL "
+        f"{params.FAB_MIN_WALL[params.FAB_PROCESS]:.2f}",
+    )
 
 
 @_check("wheel_ring")

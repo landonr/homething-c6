@@ -61,7 +61,7 @@ from .keypad import (
     pad_keepout_overlap,
     pad_skirt_breaks,
     recess_span,
-    ring_land_left,
+    ring_relief_roof_left,
     wheel_ledge_left,
 )
 from .legends import _bounds
@@ -84,12 +84,16 @@ from .wheel_ring import (
     led_ring_clip_reach,
     led_ring_face_r,
     led_ring_insert_outer_r,
+    led_ring_dome_cross_r,
+    led_ring_flange_outer_r,
+    led_ring_flange_web,
     led_ring_lobe_blend_r,
-    led_ring_lobe_land_z,
+    led_ring_lobe_flat,
     led_ring_lobe_refs,
     led_ring_lobe_rim_r,
     led_ring_lobe_rim_z,
     led_ring_lobe_roof,
+    led_ring_lobe_spans,
     pad_keepouts,
 )
 from .stack import (
@@ -314,7 +318,7 @@ def main():
     )
     print(
         f"  pad notched round {len(pad_keepouts())} wheel keep-outs (lip, LEDs, "
-        f"ring lobes); its two lobes overlap them by {pad_keepout_overlap():.3f} "
+        f"dome ring arcs); its two lobes overlap them by {pad_keepout_overlap():.3f} "
         f"mm2 and the V2 top lobe by {pad_keepout_overlap(v2=True):.3f} mm2"
     )
     print(
@@ -327,31 +331,44 @@ def main():
         f"{led_ring_clip_reach(0.0) - led_ring_insert_outer_r():.2f} mm at +X."
     )
     refs = led_ring_lobe_refs()
+    spans = led_ring_lobe_spans()
+    arcs = ", ".join(
+        f"{span[2][0]}" if len(span[2]) == 1 else f"{span[2][0]} to {span[2][-1]}"
+        for span in spans
+    )
     print(
-        f"  the ring stops short of the LEDs, so {len(refs)} lobes reach out and "
-        f"down over them: a dome from "
-        f"{min(led_ring_lobe_blend_r(ref) for ref in refs):.2f} out to a rim at "
-        f"{max(led_ring_lobe_rim_r(ref) for ref in refs):.2f} and "
+        f"  the ring stops short of the LEDs, so a dome ring reaches out and "
+        f"down over all {len(refs)} in {len(spans)} arcs ({arcs}): a dome from "
+        f"{led_ring_lobe_blend_r():.2f} out to a rim at "
+        f"{led_ring_lobe_rim_r():.2f} and "
         f"{led_ring_lobe_rim_z():.2f}, which is {params.RING_LOBE_WRAP:.2f} under "
         f"each package top, with {params.RING_LOBE_WALL:.2f} of wall outside it"
     )
     print(
-        f"  each dome clears its own LED by {params.RING_LOBE_GAP:.2f} and keeps "
-        f"{min(led_ring_lobe_roof(ref) for ref in refs):.2f} of insert over it, "
+        f"  the dome clears each LED by {params.RING_LOBE_GAP:.2f} or more and "
+        f"keeps {led_ring_lobe_roof():.2f} of insert over it, "
         f"against RING_LOBE_WALL {params.RING_LOBE_WALL:.2f}, with a "
         f"{params.RING_LOBE_SHOULDER:.2f} chamfer on its top outer corner. It is "
         f"open on the inner side, where the ring already sits over the package"
     )
-    reach = max(
-        led_ring_face_r() + led_ring_lobe_land_z(ref) - CAVITY_FRONT for ref in refs
+    print(
+        f"  each arc stands at the flange top out to the flange rim at "
+        f"{led_ring_flange_outer_r():.2f}, then turns down on a "
+        f"{params.PCBWAY_ASSEMBLY_CLEARANCE:.2f} round to a flat top at "
+        f"{led_ring_lobe_flat():.2f}, {params.RING_LOBE_FIT:.2f} under the "
+        f"cavity ceiling. The shell cuts no pocket over an arc"
     )
     print(
-        f"  each lobe's 45 degree flare carries that LED's light up into the "
-        f"ring and tucks under the shell. The shell gives up a wedge from "
-        f"{led_ring_face_r():.2f} out to {reach:.2f} at those {len(refs)} places "
-        f"and keeps {ring_land_left():.2f} of land over it, against "
-        f"LED_RING_FACE_ROOF {params.LED_RING_FACE_ROOF:.2f}. Each pocket "
-        f"clears its lobe by {params.RING_LOBE_FIT:.2f} mm."
+        f"  the flange holds the insert under the relief ceiling, with "
+        f"{ring_relief_roof_left():.2f} of shell over that ceiling at its "
+        f"thinnest, against FAB_MIN_WALL "
+        f"{params.FAB_MIN_WALL[params.FAB_PROCESS]:.2f} for {params.FAB_PROCESS}"
+    )
+    print(
+        f"  the flange's underside takes the dome all round inside "
+        f"{led_ring_dome_cross_r():.2f}, except over the feet, and keeps "
+        f"{led_ring_flange_web():.2f} of insert over it at its thinnest, "
+        f"against FAB_MIN_WALL plus RING_FLANGE_WEB_MARGIN"
     )
     print(
         f"  the insert's band is {led_ring_insert_outer_r() - WHEEL_OPENING_R:.2f} mm "
@@ -359,9 +376,9 @@ def main():
     )
     print(
         f"  the one-piece front keeps the ring as shell and fuses the "
-        f"{len(refs)} lobes without feet. Each fill closes the "
-        f"{params.RING_LOBE_FIT:.2f} over its lobe, so no slit is left between "
-        f"the two parts"
+        f"{len(spans)} arcs without feet. Each fill closes the "
+        f"{params.RING_LOBE_FIT:.2f} over its arc from the flange rim out, so "
+        f"no slit is left between the two parts"
     )
     print(
         f"cell bay {cy1 - cy0:.2f} long for a {params.CELL_L:.1f} pouch, "
@@ -557,10 +574,9 @@ def main():
     )
     print(
         f"  every counterbore inside the rim, thinnest land {lands[0][0]:.2f} at "
-        f"{lands[0][1]}; the land over the ring's lobe pockets is "
-        f"{ring_land_left():.2f} at its thinnest, against LED_RING_FACE_ROOF "
-        f"{params.LED_RING_FACE_ROOF:.2f}, and the shell keeps no roof over the "
-        f"ring itself"
+        f"{lands[0][1]}; the shell over the ring's flange relief is "
+        f"{ring_relief_roof_left():.2f} at its thinnest, and the shell keeps no "
+        f"roof over the ring itself"
     )
     print(
         f"pad two lobes, {pad_reach(cap_refs()[0]):.2f} of web past each outer "

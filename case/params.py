@@ -834,8 +834,8 @@ PAD_LED_CLEARANCE = 0.6
 """How far past an LED's own body edge the pad has to stop, so the web's edge
 stands clear of the package and does not graze it. pad_keepouts() grows each
 LED body by this value, off the LED placements plus LED_BODY, so a moved LED
-moves its keep-out. Each ring-insert lobe keep-out reaches past its LED, so the
-lobe keep-outs are the ones that notch the pad."""
+moves its keep-out. The keep-out of each arc of the ring insert's dome ring
+reaches past its LEDs, so the arc keep-outs are the ones that notch the pad."""
 WHEEL_OPENING_EDGE = 0.65
 """Minimum ceiling between the shell's wheel opening and the side wall. The
 opening is clipped to a chord near the X axis if it would come closer than
@@ -849,8 +849,8 @@ instead."""
 # the wheel opening and passing over D2-D7, so their light spreads around the
 # channel and reads as a ring on the face instead of six dots. The channel is
 # open to the cavity below (the pad's wheel cut already uncovers the LEDs) and
-# roofed by translucent shell, which is the diffuser. On the recessed front the
-# roof is LED_RING_FACE_ROOF under the face all the way round.
+# roofed by translucent shell, which is the diffuser. Only the FDM front keeps
+# this channel. The recessed front bores the ring out for led_ring_insert().
 LED_RING_WALL = 1.25
 """Web between the wheel opening's bore and the channel's inner wall. It is what
 keeps the opening a closed cylinder the wheel seats against, and it is the
@@ -860,9 +860,7 @@ The check still probes it on the built shell rather than trusting the sum.
 
 It was 1.0, which read 0.84 on the built shell, because LED_RING_INNER_CHAMFER
 bevels the top of this wall and the ray crosses the bevel. This web, not the
-roof, is the thinnest part of the ring channel: the roof runs 1.50 to 1.68
-because the arch sits below the face less LED_RING_FACE_ROOF all the way
-round."""
+roof, was the thinnest part of the ring channel."""
 LED_RING_INNER_CHAMFER = 0.40
 """45 degree bevel at the inner wall's top edge on both LED channels. It steps
 this far out from the inner wall and this far down from the channel ceiling at
@@ -926,23 +924,6 @@ led_ring_face_r().
 The FDM front keeps a real channel under a real roof, and its depth is
 FDM_LED_RING_DEPTH_RATIO of this depth over CAVITY_FRONT. So a change here
 moves the FDM front alone."""
-LED_RING_FACE_ROOF = 1.0
-"""The one wall thickness the LED ring is built to, on both parts.
-
-It is the land of shell over each lobe: the lobes are what hold the insert in,
-and each tucks under this much shell before the pocket's 45 degree lead-in
-starts. It is also the roof the insert keeps between a dome and its own top,
-and the roof the FDM front keeps over its channel.
-
-This value is the minimum wall that PCBWay publishes for PA12 printed by SLS.
-The shells are now Somos Taurus by SLA, where the minimum is 0.8, so this value
-keeps a margin over that order and still passes an SLS order. The
-land is measured vertically and the face slopes, so the wall normal to the face
-reads a little under this value.
-
-A smaller value is under the minimum. A larger one pushes each pocket's 45
-further down, which costs the lobe depth rather than light, because the light
-reaches the face through the insert now and not through shell."""
 RING_FOOT_W = 4.0
 """Width of each foot under the ring insert, across its own bearing, at the
 foot's mid radius. Each foot is a sector of the band, so its sides are radial.
@@ -968,11 +949,18 @@ RING_INSERT_FACE_FIT = 0.20
 
 The same clearance applies around the full joint. Adhesive holds the insert
 flush with the front face."""
-RING_FLANGE_OVERLAP = 0.80
+RING_FLANGE_OVERLAP = 1.00
 """Radial overlap beyond the face bore. The flange blocks view of the PCB.
 
 The flange lip stands this value plus RING_INSERT_FACE_FIT past the band's
-outer face, so the lip is RING_FLANGE_LIP_MIN.
+outer face. So the lip is wider than RING_FLANGE_LIP_MIN.
+
+The dome roof sets this value, not the lip. The dome ring has a flat top
+RING_LOBE_FIT under the cavity ceiling outside the relief. So the top of the
+ring falls from the flange top to that flat just outside the flange rim. The
+dome under that step must keep RING_LOBE_WALL, and led_ring_lobe_roof()
+measures it. At 0.80, the step stood over a higher part of the dome, and the
+roof was 0.90. This value moves the step out to where the dome is lower.
 
 The flange rises through the front skirt to go in. Beside the wheel on the X
 axis, the board edge is near the wheel, so the relief cuts into the skirt
@@ -999,10 +987,24 @@ RING_FLANGE_T = 1.0
 
 It was 0.85. The base stays at RING_FLANGE_DROP, so the added thickness goes up
 into the front shell and the clearance above the LEDs does not change."""
-RING_FLANGE_DROP = 0.45
+RING_FLANGE_DROP = 0.60
 """Depth of the flange base below the cavity ceiling.
 
-This placement leaves shell above the relief and clearance above the LEDs."""
+The relief ceiling stands PCBWAY_ASSEMBLY_CLEARANCE over the flange top. So a
+deeper base gives the front more wall over the relief. At this depth, that
+wall is the 1.00 mm wall that PCBWay asked for.
+
+A deeper base also takes the flange top nearer to the dome under the band.
+RING_FLANGE_WEB_MARGIN keeps the wall at that corner. The base must stay
+clear of the LEDs and stand on the feet."""
+RING_FLANGE_WEB_MARGIN = 0.02
+"""Wall over FAB_MIN_WALL that the flange keeps between its underside and the
+corner of the band and the flange top.
+
+The dome under the flange comes nearest to the insert's top at that corner.
+Near the corner, the dome goes round it on an arc at FAB_MIN_WALL plus this
+value. checks/fab.py reads walls by rays from the surface, and this value
+keeps that reading off the limit."""
 RING_FLANGE_LOFT_CLEARANCE = 0.05
 """Radial offset of the faceted band step outside the flange's inner cylinder.
 
@@ -1023,26 +1025,27 @@ RING_LIFT_CLEAR = 0.15
 The separate insert stands a further RING_INSERT_FACE_FIT inside the bore.
 The two offsets give its circular outside face clearance during insertion."""
 RING_LOBE_SIDE = 0.5
-"""Clearance each dome keeps beside its LED on the inner side.
+"""Clearance the dome keeps beside each LED on the inner side.
 
-It sets where the dome blends back into the ring's own underside. The outer rim
-is not set here. RING_LOBE_GAP sets that, because the rim has to dip below the
-LED's top face and the dome then has to climb over the LED's outer corner on
-its way back in.
+It sets where the dome blends back into the ring's own underside. It also sets
+how far each arc of the dome ring runs past the corners of its end LEDs. The
+outer rim is not set here. RING_LOBE_GAP sets that, because the rim has to dip
+below the LED's top face and the dome then has to climb over the LED's outer
+corner on its way back in.
 
 The dome is open on the inner side, which is not a choice. A wall there would
 have to stand between the LED's inner edge and the ENC1 lip, and LIP_CLEAR_R
 leaves 0.20 of room for it. The inner side loses nothing, because the ring
 itself sits directly over the LED's inner half and takes that light."""
 RING_LOBE_WRAP = 0.4
-"""How far each dome's outer rim dips below its LED's top face.
+"""How far the dome's outer rim dips below the LEDs' top face.
 
-The ring stops short of the LEDs, so each dome reaches out over one and the
-rim is what stops that LED's light escaping past the ring. A rim level with the
+The ring stops short of the LEDs, so the dome reaches out over them and the
+rim is what stops their light escaping past the ring. A rim level with the
 LED top would catch none of what leaves the package sideways. This value is
-what makes the lobe a wrap rather than a lid."""
+what makes the dome a wrap rather than a lid."""
 RING_LOBE_GAP = 0.3
-"""Air each dome keeps over its LED.
+"""Air the dome keeps over each LED.
 
 The rim sits RING_LOBE_WRAP below the LED's top, so the dome has to climb over
 the LED's outer corner on its way back in. led_ring_lobe_rim_r() solves for the
@@ -1057,48 +1060,51 @@ RING_LOBE_STRAIGHT = 0.85
 """How straight each dome runs, from a curve that meets the band's underside
 flat (zero) to a plain cone (one).
 
-The flare over the dome is a 45 degree plane, so the material between them is
-the vertical gap times cos(45), not the vertical gap. A dome that leaves the
-band's underside flat has to climb hard in the middle to get there, and the
-middle is exactly where the flare sits over it. At zero the wall between the
-two came back at 0.88 over 19 mm2, under the SLS minimum, which is the reading
-this whole feature exists to remove.
+A dome that leaves the band's underside flat must climb hard in the middle,
+and a straighter dome stays lower there. The rim moves outward to keep
+RING_LOBE_GAP at the LED's outer corner.
 
-The straighter dome preserves wall thickness under the clearance flare.
-The rim moves outward to keep RING_LOBE_GAP at the LED's outer corner.
+The value was set for a 45 degree flare that stood over the middle of each
+dome. The flare is gone, but the value stays, because the one-piece front
+keeps the same domes. The middle of the dome is now under the step from the
+flange top down to the flat top of the ring. A lower dome there gives a
+thicker roof, see RING_FLANGE_OVERLAP.
 
 It also puts a slight angle where the dome meets the band's underside rather
 than running in flat. That corner has the whole band over it, so it is a
 change of slope and not a feather.
 
-led_ring_lobe_roof() is what holds the result, and it measures normal to the
-flare rather than vertically."""
+led_ring_lobe_roof() holds the result, and it measures normal to the top of
+the insert, not vertically."""
 RING_LOBE_WALL = 1.0
 """Thickness of the wall outside each dome's rim.
 
 The rim is the lowest point of the insert's underside, and the dome is open
-inward, so this is the one real wall a lobe has.
+inward, so this is the one real wall the dome ring has.
 
 This value is the PCBWay SLS minimum. It is written out and not read from
 FAB_MIN_WALL, because the insert is an SLS part whatever FAB_PROCESS says."""
 RING_LOBE_FIT = 0.20
-"""Normal clearance between a lobe and its pocket in the front shell.
+"""Clearance between the dome ring and the front shell outside the flange rim.
 
-The clearance applies to the sloped roof, flat roof and pocket sides.
-Each lobe rests below a land that keeps the insert captive."""
+The flat top of the ring stands this far under the cavity ceiling. A round
+of this radius joins the flange rim to that flat. The relief stands
+PCBWAY_ASSEMBLY_CLEARANCE outside the rim, and the two values are equal. So
+the round is centred on the relief's bottom edge and keeps this clearance off
+it. The shell has no pocket over the ring."""
 RING_LOBE_SHOULDER = 0.75
-"""Leg of the 45 degree chamfer on the top outer corner of each lobe.
+"""Leg of the 45 degree chamfer on the top outer corner of the dome ring.
 
-The flat top of a lobe ends in a vertical outer face. On the D7 bearing that
+The flat top of the ring ends in a vertical outer face. On the D7 bearing that
 corner stood under the flange of SW6, 0.15 below it. A full press of
-SWITCH_TRAVEL took the flange 0.10 into the lobe. This chamfer keeps the
+SWITCH_TRAVEL took the flange 0.10 into the ring. This chamfer keeps the
 pressed flange about 0.43 clear, and checks/wheel_ring.py measures it.
 
-The corner carries no retention, because the flare ends at its knee before the
-flat starts. The dome wall to the chamfer stays at RING_LOBE_WALL or more up
-to a leg of about 1.74. led_ring_lobe_roof() measures that wall, and
-led_ring_lobes() refuses a lobe that it thins. All six lobes take the same
-chamfer."""
+The corner carries no retention, because the flange holds the insert. The
+dome wall to the chamfer stays at RING_LOBE_WALL or more up
+to a leg of about 1.68. led_ring_lobe_roof() measures that wall, and
+led_ring_lobes() refuses a chamfer that thins it. Every arc of the ring takes
+the same chamfer."""
 # Apertures in the back shell
 MIC_THROAT_MARGIN = 2 * BOARD_FIT
 """How much wider than the board's own acoustic port the inlet's throat is,
@@ -1401,8 +1407,8 @@ skirt. The switch bodies count, through SWITCH_BODY. On the V3 board no part
 breaks the skirt. The V2 top pad breaks its own skirt over the parts its board
 puts there, which include the V2 SW1 and SW2 bodies.
 
-This is also the gap the pad keeps from the ring insert's lobes, in
-pad_keepouts().
+This is also the gap the pad keeps from the arcs of the ring insert's dome
+ring, in pad_keepouts().
 """
 PAD_SKIRT_DEPTH = 1.6
 """How far the moulded pad's skirt wall drops below the web.
@@ -1450,12 +1456,13 @@ the widest part over the pad. The fused TPU and FDM keytops, the stems and the
 plungers are narrower, so the pad covers all of them. Each corner follows the
 corner cap's own curve.
 
-Where a lobe reaches a wheel keep-out, pad_lobe_face() notches it. The D7 ring
-lobe takes the one notch under a key, so the SW6 flange overhangs that notch.
+Where a lobe reaches a wheel keep-out, pad_lobe_face() notches it. The arc of
+the dome ring over D7 takes the one notch under a key, so the SW6 flange
+overhangs that notch.
 
 The board keeps its parts clear of this outline by PAD_SKIRT_CLEARANCE, so no
 part breaks the skirt. A larger value needs the same clearance from C1, R1 and
-the ring-lobe notches."""
+the dome ring notches."""
 FDM_PAD_EDGE_CHAMFER = 0.15
 """Leg of the 45 degree chamfer on the FDM grid lobe's outer top edge.
 

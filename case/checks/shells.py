@@ -24,8 +24,8 @@ reports clean.
 One-piece front: the recessed front with the ring insert fused in is one solid
 with one shell, so no void is closed inside it where the two parts met. It
 holds every point that the recessed front and the insert without its feet
-hold. Rays read both builds on the ring, on each lobe and across the whole
-part.
+hold. Rays read both builds on the ring, on the dome ring and across the
+whole part.
 
 One-piece back: the back with the IR window fused in is one solid with one
 shell. It holds every point that the back and the window hold, and the only
@@ -1115,11 +1115,11 @@ front. A real hole is a ring part that is not there, and it reads tenths."""
 
 ONE_PIECE_RING_R = 22.6
 """Radius off the wheel axis that the dense rays reach to, past the outer face
-of every lobe."""
+of the dome ring."""
 
 ONE_PIECE_BEARINGS = 144
 """Bearings of the dense rays round the wheel: about one millimetre of arc at
-the lobes, so each lobe takes several."""
+the dome ring's outer face."""
 
 ONE_PIECE_STEP = 0.15
 """Radial step of the rays that drop through the ring."""
@@ -1144,10 +1144,10 @@ verdict that the first one already gives. The rest are only counted."""
 def _one_piece_rays(front):
     """(start, end) of each ray the one-piece check reads.
 
-    Rays that drop through a polar grid over the ring and its lobes, radial
-    rays at heights from the lobe rims to the face, and a coarse grid that drops
-    through the whole part. The polar grid walks each dome and each joint of
-    the two-part build. The radial rays cross the bore and the band's plumb
+    Rays that drop through a polar grid over the ring and its dome ring,
+    radial rays at heights from the dome rim to the face, and a coarse grid
+    that drops through the whole part. The polar grid walks the dome and each
+    joint of the two-part build. The radial rays cross the bore and the band's plumb
     side. The coarse grid holds the rest of the shell.
 
     Every ray leans by ONE_PIECE_LEAN. A ray that runs along a face of the

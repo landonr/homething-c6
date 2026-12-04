@@ -23,6 +23,13 @@ OPENING_INSET = 0.5
 WINDOW_EDGE_TOL = 0.005
 """Precision of the assembly clearance comparison, in mm."""
 WINDOW_BOND_LAND_MIN = 0.4
+FLANGE_NORMAL_STEP = 0.05
+"""Plan step of the central differences that give the flange's surface normals."""
+FLANGE_RAY_LEAD = 0.2
+"""How far off a flange face each normal ray starts, in air."""
+FLANGE_FACE_TOL = 1e-3
+"""How close a normal ray's exit must lie to the opposite flange face. A ray
+that leaves through the flange's side wall reads short, so it does not count."""
 EMITTER_HALF_ANGLE_REQUIRED = 15.0
 """Half-intensity angle of the INL-3AHIR30 from the optical axis."""
 EMITTER_CHAMFER_ANGLE_REQUIRED = 45.0
@@ -306,11 +313,92 @@ def _window_edge_clearances(back, window):
     return problems
 
 
+def _flange_station(nx, ny):
+    """A name such as "-x side" or "+x -y corner" for an outward normal."""
+    axes = [f"{'-+'[v > 0]}{a}" for v, a in ((nx, "x"), (ny, "y")) if abs(v) > 1e-9]
+    return f"{' '.join(axes)} {'side' if len(axes) == 1 else 'corner'}"
+
+
+def _flange_wall_at(window, x, y):
+    """The flange wall at one plan point, read along the normal of its lower
+    face and along the normal of its upper face. Returns the thinner reading
+    that exits through the opposite face and the lower face height, or None."""
+    d = FLANGE_NORMAL_STEP
+    centre = _surface_run(window, x, y)
+    sides = [_surface_run(window, x + sx, y + sy)
+             for sx, sy in ((d, 0), (-d, 0), (0, d), (0, -d))]
+    if centre is None or None in sides:
+        return None
+    walls = []
+    for face, sign in ((0, 1), (1, -1)):
+        gx = (sides[0][face] - sides[1][face]) / (2 * d)
+        gy = (sides[2][face] - sides[3][face]) / (2 * d)
+        norm = math.sqrt(gx * gx + gy * gy + 1)
+        # Into the material: up from the lower face, down from the upper face.
+        n = (-gx * sign / norm, -gy * sign / norm, sign / norm)
+        z = centre[face]
+        lead = FLANGE_RAY_LEAD
+        reach = lead + 2 * (centre[1] - centre[0])
+        start = (x - lead * n[0], y - lead * n[1], z - lead * n[2])
+        end = (x + reach * n[0], y + reach * n[1], z + reach * n[2])
+        runs = _ray_runs(window, start, end)
+        if not runs:
+            continue
+        ex, ey, ez = (s + runs[0][1] * v for s, v in zip(start, n))
+        opposite = _surface_run(window, ex, ey)
+        if opposite is None or abs(opposite[1 - face] - ez) > FLANGE_FACE_TOL:
+            continue
+        walls.append(runs[0][1] - runs[0][0])
+    return (min(walls), centre[0]) if walls else None
+
+
+def _flange_walls(window):
+    """The built flange wall normal to its faces, across the land round the
+    flange.
+
+    PCBWay reads this wall normal to the surface. The flange follows the curved
+    back form, so a sloped side reads thinner than IR_WINDOW_FLANGE_T. The
+    slope is steepest at the flange's outer edge, so the outer reading stands
+    one and a half steps inside that edge.
+    """
+    least = params.IR_WINDOW_FLANGE_MIN
+    d = FLANGE_NORMAL_STEP
+    lands = (d, params.IR_WINDOW_FLANGE / 2, params.IR_WINDOW_FLANGE - 1.5 * d)
+    problems = []
+    for x, y, nx, ny in _window_edges():
+        name = _flange_station(nx, ny)
+        thinnest = None
+        for out in lands:
+            px, py = x + out * nx, y + out * ny
+            reading = _flange_wall_at(window, px, py)
+            if reading is None:
+                problems.append(Problem(
+                    f"IR window flange wall cannot be read at its {name}, "
+                    f"{out:.2f} mm past the aperture",
+                    at=(px, py, 0.0), part="ir-window",
+                ))
+            elif thinnest is None or reading[0] < thinnest[0]:
+                thinnest = (*reading, out, px, py)
+        if thinnest is None:
+            continue
+        wall, z, out, px, py = thinnest
+        if wall < least:
+            problems.append(Problem(
+                f"IR window flange wall reads {wall:.3f} mm normal to its faces "
+                f"at its {name}, {out:.2f} mm past the aperture, under "
+                f"IR_WINDOW_FLANGE_MIN {least:.2f}",
+                at=(px, py, z), part="ir-window",
+            ))
+    return problems
+
+
 def window_installation(back, window):
-    """Check the pane, adhesive shoulder, and both fitted clearances."""
+    """Check the pane, adhesive shoulder, both fitted clearances, and the
+    flange wall."""
     x0, x1, y0, y1 = _receiver_span()
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
     problems = _window_edge_clearances(back, window)
+    problems += _flange_walls(window)
     pane = _surface_run(window, cx, cy)
     if pane is None:
         problems.append(Problem(

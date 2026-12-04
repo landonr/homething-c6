@@ -44,6 +44,7 @@ from build123d import (
     BuildLine,
     BuildSketch,
     Circle,
+    GeomType,
     Locations,
     Plane,
     Polyline,
@@ -70,7 +71,9 @@ from .stack import (
     PAD_SKIRT_BOTTOM,
     PAD_WEB_TOP,
     SHELL_FRONT,
+    SHELL_SEAM,
     SKIRT_BOTTOM,
+    SKIRT_OUT,
     STIFFENED_WALL,
     WHEEL_OPENING_R,
 )
@@ -311,19 +314,19 @@ def led_ring_flange_z():
 
 def led_ring_flange(reach=0.0):
     """The annular flange below the visible seam, with overlap into the band.
-    `reach` runs its inner face that far inside LIP_CLEAR_R, see
-    _ring_support()."""
+    `reach` runs its inner face that far inside LIP_CLEAR_R and its outer face
+    that far past led_ring_flange_outer_r(), see _ring_support()."""
     x, y = board.wheel_center()
     bottom, top = led_ring_flange_z()
     root = LIP_CLEAR_R - reach
     return _cut(
-        _hole(x, y, 2 * led_ring_flange_outer_r(), bottom, top),
+        _hole(x, y, 2 * (led_ring_flange_outer_r() + reach), bottom, top),
         _hole(x, y, 2 * root, bottom - MERGE, top + MERGE),
     )
 
 
-def led_ring_flange_relief():
-    """Clear the flange along its full insertion path from inside the shell."""
+def _flange_path():
+    """The cylinder that the flange sweeps as the insert rises in."""
     x, y = board.wheel_center()
     _, top = led_ring_flange_z()
     clearance = params.PCBWAY_ASSEMBLY_CLEARANCE
@@ -331,6 +334,81 @@ def led_ring_flange_relief():
         x, y, 2 * (led_ring_flange_outer_r() + clearance),
         SKIRT_BOTTOM - MERGE, top + clearance,
     )
+
+
+def led_ring_flange_relief():
+    """Clear the flange along its full insertion path from inside the shell.
+
+    Beside the wheel, the cylinder would leave a skirt wall under FAB_MIN_WALL
+    on each long side. led_ring_skirt_notches() removes that wall."""
+    path = _flange_path()
+    notches = led_ring_skirt_notches()
+    return _fuse(path, *notches) if notches else path
+
+
+def led_ring_skirt_notches():
+    """[Solid]: one notch through the front skirt on each long side, where
+    the flange relief would leave a skirt wall under FAB_MIN_WALL.
+
+    The skirt is hidden inside the back's lap, so the notch does not show.
+    The notch stops at SHELL_SEAM, because the wall above the seam is thick.
+    Each end is square to the skirt. An end keeps RING_SKIRT_NOTCH_MARGIN
+    over the minimum wall, or it stands past a support break.
+
+    Past the notch, the relief also cuts the skirt. Where that cut crosses a
+    skirt lead-in, it leaves an edge of 75 to 78 degrees, and checks/fab.py
+    reads that edge as a taper. So the notch takes each lead-in that the
+    relief reaches, and it ends MERGE past the support break of that lead-in."""
+    from .shells import skirt_lead_in_cuts  # shells imports this module.
+
+    wx, wy = board.wheel_center()
+    box = board.board_profile().bounding_box()
+    relief = led_ring_flange_outer_r() + params.PCBWAY_ASSEMBLY_CLEARANCE
+    least = params.FAB_MIN_WALL[params.FAB_PROCESS] + params.RING_SKIRT_NOTCH_MARGIN
+    path = _flange_path()
+    leads = skirt_lead_in_cuts().solids()
+    out = []
+    for side, edge in ((-1, box.min.X), (1, box.max.X)):
+        face = abs(edge - wx) + SKIRT_OUT
+        inner = face - least
+        if relief <= inner:
+            continue
+        half = math.sqrt(relief ** 2 - inner ** 2)
+        low, high = wy - half, wy + half
+        for lead in leads:
+            bounds = lead.bounding_box()
+            if (bounds.center().X < wx) != (side < 0):
+                continue
+            if low <= bounds.min.Y and bounds.max.Y <= high:
+                continue
+            common = path.intersect(lead)
+            if common is None or sum(s.volume for s in common.solids()) < 1e-6:
+                continue
+            if bounds.center().Y < wy:
+                low = min(low, bounds.min.Y - MERGE)
+            else:
+                high = max(high, bounds.max.Y + MERGE)
+        straight = [
+            e.bounding_box()
+            for e in board.board_profile().outer_wire().edges()
+            if e.geom_type == GeomType.LINE
+            and e.bounding_box().size.X < 1e-6
+            and abs(e.bounding_box().min.X - edge) < 1e-6
+        ]
+        if not any(b.min.Y <= low and high <= b.max.Y for b in straight):
+            raise ValueError(
+                f"the ring flange skirt notch at {low:.2f} to {high:.2f} "
+                "leaves the straight long side"
+            )
+        # Past the relief, the notch must reach the skirt's inner face.
+        skirt_in = abs(edge - wx) + STIFFENED_WALL
+        x0, x1 = wx + side * (skirt_in - MERGE), wx + side * (face + MERGE)
+        z0, z1 = SKIRT_BOTTOM - 1, SHELL_SEAM
+        out.append(
+            Pos((x0 + x1) / 2, (low + high) / 2, (z0 + z1) / 2)
+            * Box(abs(x1 - x0), high - low, z1 - z0)
+        )
+    return out
 
 
 def led_ring_lobe_refs():
@@ -1194,7 +1272,7 @@ the band's own face, and the fuse leaves a sliver face there. So the arc
 stands this far inside the circle."""
 
 
-def led_ring_feet(top=None, reach=0.0):
+def led_ring_feet(top=None, reach=0.0, rim=None):
     """Feet under the insert that catch it if its bond fails.
 
     Each lobe tucks under a land of shell, so the part cannot pass forward
@@ -1210,7 +1288,11 @@ def led_ring_feet(top=None, reach=0.0):
     face is an arc just inside the band's outer face, see FOOT_CHORD_INSET, so
     it follows the band's outline and nothing stands past it. The feet were boxes
     before, and the two corners of each flat outer face stood past the band.
-    RING_FOOT_W is the width at the mid radius.
+    RING_FOOT_W is the width at the band's mid radius.
+
+    With `rim`, the outer face is an arc at that radius instead. Under the
+    flange, led_ring_insert() runs each foot out to the flange's own rim, so
+    the lip does not overhang the foot.
 
     The inner face is an arc at LIP_CLEAR_R and not at the band's own inner
     edge, which stands further in. The band is above the ENC1 lip and clears it
@@ -1224,6 +1306,7 @@ def led_ring_feet(top=None, reach=0.0):
     wx, wy = board.wheel_center()
     inner = LIP_CLEAR_R
     outer = led_ring_insert_outer_r() - FOOT_CHORD_INSET
+    edge = outer if rim is None else rim
     low = BOARD_TOP + params.RING_FOOT_GAP
     high = CAVITY_FRONT + MERGE if top is None else top
     least = params.FAB_MIN_WALL[params.FAB_PROCESS]
@@ -1239,8 +1322,8 @@ def led_ring_feet(top=None, reach=0.0):
         with BuildLine():
             Polyline(
                 (inner - reach, low),
-                (outer, low),
-                (outer, high),
+                (edge, low),
+                (edge, high),
                 (inner - reach, high),
                 close=True,
             )
@@ -1307,11 +1390,17 @@ def _ring_support(feet, flange):
     back to it after the fuse. With the flange, each foot stops on the
     flange's underside, so no two inner faces overlap. The flange covers the
     whole foot in plan, so the foot only loses the ledge that it put under the
-    band's inner step."""
+    band's inner step.
+
+    Under the flange, each foot also runs out to the flange's rim, so its
+    outer face and the rim are one face. That is the same case on a second
+    cylinder. So both parts reach MERGE past led_ring_flange_outer_r(), and
+    one tube cuts them back to it."""
     parts = []
+    rim = led_ring_flange_outer_r()
     if feet:
         top = led_ring_flange_z()[0] if flange else None
-        parts += led_ring_feet(top, reach=MERGE)
+        parts += led_ring_feet(top, reach=MERGE, rim=rim + MERGE if flange else None)
     if flange:
         parts.append(led_ring_flange(reach=MERGE))
     if not parts:
@@ -1319,7 +1408,13 @@ def _ring_support(feet, flange):
     wx, wy = board.wheel_center()
     low = BOARD_TOP + params.RING_FOOT_GAP - MERGE
     high = max(CAVITY_FRONT, led_ring_flange_z()[1]) + 2 * MERGE
-    return [_cut(_fuse(*parts), _hole(wx, wy, 2 * LIP_CLEAR_R, low, high))]
+    body = _cut(_fuse(*parts), _hole(wx, wy, 2 * LIP_CLEAR_R, low, high))
+    if flange:
+        body = _cut(body, _cut(
+            _hole(wx, wy, 2 * (rim + 2 * MERGE), low, high),
+            _hole(wx, wy, 2 * rim, low - MERGE, high + MERGE),
+        ))
+    return [body]
 
 
 def led_ring_channel(fdm=False):

@@ -79,8 +79,8 @@ FRONT, BACK, INSERT, ONE_PIECE, ONE_PIECE_BACK = PARTS
 
 KNOCKOUT = (
     "Qwiic breakaway cover. QWIIC_KNOCKOUT_T carries the panel over the PA12 "
-    "minimum, but each bridge is only QWIIC_KNOCKOUT_TAB_W wide, and widening "
-    "it is what stops the cover breaking out at all"
+    "minimum. Each bridge is QWIIC_KNOCKOUT_TAB_W high, at the 1 mm minimum of "
+    "the PCBWay review, because a taller bridge is harder to break out"
 )
 BORE = (
     "the taper under RING_BORE_ROUND. Next to the bore, rays up from the "

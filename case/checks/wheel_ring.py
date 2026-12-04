@@ -704,7 +704,10 @@ def led_ring_fit(front, insert):
             wheel_ring_model.led_ring_lobe_lid(ref)[:3]
         )
         flat_start = circle + case.led_ring_lobe_land_z(ref) - case.CAVITY_FRONT
-        r = (circle + knee) / 2
+        # The flange relief removes the pocket below its ceiling, and the
+        # flange takes the lobe there. So aim at the slope above the relief.
+        relief_top = wheel_ring_model.led_ring_flange_z()[1] + required
+        r = (circle + min(knee, top + rim - relief_top)) / 2
         z = top + rim - r
         diagonal = 1 / math.sqrt(2)
         for bearing in (angle - half / 2, angle, angle + half / 2):
@@ -716,7 +719,7 @@ def led_ring_fit(front, insert):
                 f"{ref} lobe flat", point((flat_start + flat_end) / 2, bearing, flat),
                 (0, 0, 1),
             )
-        side_z = (case.CAVITY_FRONT + z) / 2
+        side_z = (max(case.CAVITY_FRONT, relief_top) + z) / 2
         for sign in (-1, 1):
             bearing = angle + sign * half
             probe(
@@ -727,8 +730,12 @@ def led_ring_fit(front, insert):
     return problems, min(gaps, default=math.inf)
 
 
-FLANGE_PROBE_TOL = 1e-5
-"""Numerical allowance for rays against coincident BRep boundaries."""
+FLANGE_PROBE_TOL = 1e-4
+"""Numerical allowance for rays against coincident BRep boundaries.
+
+The edge where each skirt notch's ceiling meets the relief cylinder carries
+about 2e-5 of tolerance. At 1e-5, the insertion path ray reads that edge as
+material."""
 
 
 def led_ring_flange_fit(front, insert, pad, caps):
@@ -806,6 +813,31 @@ def led_ring_flange_fit(front, insert, pad, caps):
         start = point(sweep_r, SKIRT_BOTTOM - clearance)
         if _ray_runs(front, start, point(sweep_r, high)):
             problems.append(Problem(f"the ring flange insertion path is obstructed {label}", at=start))
+
+    # PCBWay reads the lip past the band as a wall. checks/fab.py cannot, because
+    # its rays cross the lip through the full flange height. No lobe stands on a
+    # foot bearing, so the band's outer face is bare there. Two feet stand on
+    # the X axis, where the skirt beside the relief is thinnest.
+    least = params.RING_FLANGE_LIP_MIN
+    for angle in wheel_ring_model.led_ring_foot_angles():
+        ux, uy = math.cos(angle), math.sin(angle)
+        far, near = outer + 1.0, band - 1.0
+        faces = []
+        for z in ((low + high) / 2, high + clearance / 2):
+            start = (wx + far * ux, wy + far * uy, z)
+            runs = _ray_runs(insert, start, (wx + near * ux, wy + near * uy, z))
+            faces.append(far - runs[0][0] if runs else None)
+        label = f"at {math.degrees(angle):.1f} degrees"
+        if None in faces:
+            problems.append(Problem(f"the ring flange lip cannot be read {label}", at=start))
+            continue
+        lip = faces[0] - faces[1]
+        if lip < least - FLANGE_PROBE_TOL:
+            problems.append(Problem(
+                f"the ring flange lip stands only {lip:.3f} mm past the band {label}, "
+                f"under RING_FLANGE_LIP_MIN {least:.2f}",
+                at=start,
+            ))
 
     flange = wheel_ring_model.led_ring_flange()
     if _volume(flange.intersect(pad)) > TOLERANCE:

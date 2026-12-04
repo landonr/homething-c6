@@ -968,10 +968,37 @@ RING_INSERT_FACE_FIT = 0.20
 
 The same clearance applies around the full joint. Adhesive holds the insert
 flush with the front face."""
-RING_FLANGE_OVERLAP = 0.30
-"""Radial overlap beyond the face bore. The flange blocks view of the PCB."""
-RING_FLANGE_T = 0.85
-"""Flange thickness. It keeps margin over the 0.80 mm SLA minimum."""
+RING_FLANGE_OVERLAP = 0.80
+"""Radial overlap beyond the face bore. The flange blocks view of the PCB.
+
+The flange lip stands this value plus RING_INSERT_FACE_FIT past the band's
+outer face, so the lip is RING_FLANGE_LIP_MIN.
+
+The flange rises through the front skirt to go in. Beside the wheel on the X
+axis, the board edge is near the wheel, so the relief cuts into the skirt
+there. The lip and the skirt wall behind the relief share one fixed width. At
+this value that wall would be under FAB_MIN_WALL, so led_ring_flange_relief()
+removes the skirt there.
+
+It was 0.30. That gave a 0.50 lip, which PCBWay flagged as under the SLA
+minimum. The fab pass did not see it, because its rays cross the lip through
+the full flange height."""
+RING_FLANGE_LIP_MIN = 1.00
+"""Least width of the flange lip past the band's outer face.
+
+PCBWay measured the lip at 0.54 in the review of issue 105 and asked for this
+width. checks/wheel_ring.py reads the lip on the built insert against it."""
+RING_SKIRT_NOTCH_MARGIN = 0.05
+"""Wall over FAB_MIN_WALL at each end of a skirt notch that the relief sets.
+
+At zero, that end has exactly the minimum wall. checks/fab.py starts each ray
+just inside the surface, so a sample at that end reads under the minimum. This
+value carries the reading clear."""
+RING_FLANGE_T = 1.0
+"""Flange thickness. It is the 1.00 mm wall that PCBWay asked for on this part.
+
+It was 0.85. The base stays at RING_FLANGE_DROP, so the added thickness goes up
+into the front shell and the clearance above the LEDs does not change."""
 RING_FLANGE_DROP = 0.45
 """Depth of the flange base below the cavity ceiling.
 
@@ -1203,8 +1230,18 @@ IR_WINDOW_FIT = 0.20
 """Clearance per side around flange in rebate; adhesive fills perimeter gap."""
 IR_WINDOW_PANE_CLEARANCE = 0.20
 """Clearance per side between the optical pane and the aperture."""
-IR_WINDOW_FLANGE_T = 0.8
-"""Interior flange thickness, recessed below cavity floor to preserve U2 clearance."""
+IR_WINDOW_FLANGE_T = 1.05
+"""Interior flange thickness. The flange top must stay below the cavity floor, so
+this value must be less than FLOOR less IR_WINDOW_T.
+
+PCBWay flagged the 0.8 flange as a breakage risk and proposed 1.0. The flange
+follows the curved back form, so a flat 1.0 read 0.98 normal to that surface.
+The extra 0.05 carries the reading clear, as it does for QWIIC_KNOCKOUT_T."""
+IR_WINDOW_FLANGE_MIN = 1.0
+"""Least flange wall, normal to the flange surfaces.
+
+PCBWay asked for this wall in the review of issue 105. checks/ir.py reads the
+built insert normal to its flange faces against this value."""
 IR_WINDOW_R = 1.0
 """Corner round on aperture, inherited concentrically by pane and flange."""
 USB_CLEARANCE = 0.5
@@ -1298,8 +1335,11 @@ A thicker cover is harder to break out, and PA12 bends where resin snaps, so
 the knockout needs a cut test on the first print."""
 QWIIC_KNOCKOUT_GAP = 0.3
 """The border separates the cover from the wall except at two side bridges."""
-QWIIC_KNOCKOUT_TAB_W = 0.8
-"""Each side bridge spans four 0.2 mm layers from the panel's lower edge."""
+QWIIC_KNOCKOUT_TAB_W = 1.0
+"""The height of each side bridge above the panel's lower edge. The PCBWay
+review flags a bridge under 1 mm, so this value is at that minimum. It was 0.8,
+four 0.2 mm layers. A taller bridge is harder to break out, so it shares the cut
+test of QWIIC_KNOCKOUT_T."""
 QWIIC_KNOCKOUT_TAB_T = 1.0
 """The two bridges at the PA12 minimum that PCBWay publishes for SLS. It was
 0.8, two 0.4 mm extrusion widths. The bridges are what the operator breaks, so

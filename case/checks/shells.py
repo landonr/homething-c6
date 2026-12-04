@@ -533,9 +533,10 @@ def side_skirt_lead_ins(front):
                 ("skirt after ramp", edge_y + run_length + 0.35, True),
             ):
                 probe = Pos(x, y, z) * Box(0.12, 0.12, 0.12)
-                if should_be_material and position == "reinforced inner":
-                    # At the wheel the relief can cross the surviving strip.
-                    # Check the material and the intended opening separately.
+                if should_be_material:
+                    # At the wheel the ring flange relief can cross the skirt
+                    # here, and its notch opens the outer face too. Check the
+                    # material and the intended opening separately.
                     sites = (
                         (label, Compound(_solids(probe.cut(flange_relief))), True),
                         ("ring flange relief", Compound(_solids(probe.intersect(flange_relief))), False),
@@ -555,6 +556,11 @@ def side_skirt_lead_ins(front):
             # Subtract the ramp's reach below the roof to read the flat relief.
             below_roof = 0.05
             fit_z = SKIRT_BOTTOM + height - below_roof
+            after = Pos(x, edge_y + run_length + 0.35, fit_z) * Box(0.12, 0.12, 0.12)
+            if _volume(after.cut(flange_relief)) < 1e-6:
+                # The ring flange relief opens the skirt past this ramp, so no
+                # skirt is left there for the ramp to clear.
+                continue
             start = (x, edge_y, fit_z)
             end = (x, edge_y + run_length + 0.7, fit_z)
             relief_runs = _ray_runs(front, start, end)

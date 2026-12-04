@@ -823,8 +823,9 @@ def _led_ring_fit(s):
 def _led_ring_flange_fit(s):
     return _report(
         led_ring_flange_fit(s.front, s.ring_insert, s.pad, s.caps),
-        f"ring flange blocks PCB sightlines and keeps "
-        f"{params.PCBWAY_ASSEMBLY_CLEARANCE:.2f} mm assembly clearance",
+        f"ring flange blocks PCB sightlines, keeps "
+        f"{params.PCBWAY_ASSEMBLY_CLEARANCE:.2f} mm assembly clearance, and its lip "
+        f"stands at least {params.RING_FLANGE_LIP_MIN:.2f} mm past the band",
     )
 
 
@@ -1422,8 +1423,9 @@ def _window_installation(s):
     return _report(
         window_installation(s.back, s.window),
         f"IR pane and flange clear their openings by {params.PCBWAY_ASSEMBLY_CLEARANCE:.2f}, "
-        "the pane is flush at the sightline, and the insert "
-        f"retains on {case.ir_window_retention():.2f} of flanged adhesive land",
+        "the pane is flush at the sightline, the insert "
+        f"retains on {case.ir_window_retention():.2f} of flanged adhesive land, and "
+        f"the flange wall reads at least {params.IR_WINDOW_FLANGE_MIN:.2f} normal to its faces",
     )
 
 

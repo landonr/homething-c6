@@ -329,7 +329,11 @@ The SLA front keeps no shell over the LED ring. The Taurus shell passes no light
 
 `led_ring_face_r()` is that circle. At the closest point, the circle stands `RING_LIFT_CLEAR` inside the cavity wall. The insert has a radial gap of `RING_INSERT_FACE_FIT` to the bore, so it has additional clearance from the wall during insertion.
 
-The flange extends 0.30 mm beyond the bore all around the insert. This overlap blocks the direct view of the PCB through the seam. The relief gives the flange 0.20 mm clearance at its top and outer edge.
+The flange extends `RING_FLANGE_OVERLAP` beyond the bore all around the insert. This overlap blocks the direct view of the PCB through the seam. The relief gives the flange `PCBWAY_ASSEMBLY_CLEARANCE` at its top and outer edge.
+
+The flange lip past the band must be at least `RING_FLANGE_LIP_MIN` wide. PCBWay asked for this width.
+
+The flange passes up through the front skirt during insertion. Beside the wheel, the relief cuts into the skirt for this path. The flange lip and the skirt wall behind the relief share one fixed width, so the lip leaves too little skirt. As a result, `led_ring_skirt_notches()` removes the skirt wherever the relief would leave less than `FAB_MIN_WALL`. The back's lap hides each notch, and each notch stops at `SHELL_SEAM`. A notch end keeps `RING_SKIRT_NOTCH_MARGIN` over that minimum. If the relief reaches a skirt lead-in, the notch takes the lead-in and ends `MERGE` past its support break. A relief cut through a lead-in leaves an edge that the fab pass reads as a taper.
 
 The ring stops short of the LEDs, so each LED gets a lobe on the insert. A lobe is a dome over its LED, a wall outside the dome's rim, and a 45 degree flare back up into the shell. The flare carries that LED's light into the band. It also holds the insert in: the shell opens a pocket for each flare and keeps `LED_RING_FACE_ROOF` of land over it.
 

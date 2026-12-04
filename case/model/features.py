@@ -483,7 +483,7 @@ def _front(runs, obstacles, ledges, ledge_obstacles, fdm=False, one_piece=False)
             "cut",
             wheel_ring.led_ring_flange_relief(),
             ["RING_FLANGE_OVERLAP", "RING_FLANGE_T", "RING_FLANGE_DROP",
-             "PCBWAY_ASSEMBLY_CLEARANCE"],
+             "PCBWAY_ASSEMBLY_CLEARANCE", "FAB_MIN_WALL", "RING_SKIRT_NOTCH_MARGIN"],
         ))
     return out
 

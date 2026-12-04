@@ -72,12 +72,21 @@ def flat_faces_at(part, z):
     return faces
 
 
+FLAT_FACE_CENTRE_TOL = 1e-3
+"""How far the bounding box centre of a keytop's flat can sit from the key
+centre. The top fillet on the spline wall approximates its edge on the flat, so
+the box comes out a few hundredths of a micron off centre."""
+
+
 def flat_face_at(flat_faces, x, y, ref):
     """Find the unbroken flat face at this key position."""
     matches = []
     for face, box in flat_faces:
         center = box.center()
-        if math.hypot(center.X - x, center.Y - y) < 1e-5 and not face.inner_wires():
+        if (
+            math.hypot(center.X - x, center.Y - y) < FLAT_FACE_CENTRE_TOL
+            and not face.inner_wires()
+        ):
             matches.append(face)
     if len(matches) != 1:
         raise ValueError(f"Expected one flat cap face for {ref}, found {len(matches)}")
@@ -85,9 +94,14 @@ def flat_face_at(flat_faces, x, y, ref):
 
 
 def safe_area(flat_faces, x, y, ref):
-    """Inset the actual flat face at this slot's center."""
+    """Inset the actual flat face at this slot's center.
+
+    The flat is bounded by one smooth spline edge, which has no corner, so
+    Kind.ARC gives the same offset as Kind.INTERSECTION. INTERSECTION returns a
+    null shape on some of these single-edge outlines.
+    """
     face = flat_face_at(flat_faces, x, y, ref)
-    areas = offset(face, -params.CAP_GRID_MARK_CLEARANCE, kind=Kind.INTERSECTION).faces()
+    areas = offset(face, -params.CAP_GRID_MARK_CLEARANCE, kind=Kind.ARC).faces()
     if len(areas) != 1 or not areas[0].is_valid:
         raise ValueError(f"Could not inset the flat cap face for {ref}")
     return areas[0]
@@ -113,11 +127,12 @@ def keytop_mark_faces(ref, blank):
     return fitted_mark(ref, False, Pos(x, y), Pos(0, 0, -top) * area)
 
 
-def mark_cutters(ref, faces):
+def mark_cutters(ref, faces, depth=None):
     """Extrude planar marks into cutters with the specified deboss depth."""
     top = cap_top(ref)
+    depth = params.LEGEND_DEPTH if depth is None else depth
     return [
-        extrude(Pos(0, 0, top + MERGE) * face, amount=MERGE + params.LEGEND_DEPTH,
+        extrude(Pos(0, 0, top + MERGE) * face, amount=MERGE + depth,
                 dir=(0, 0, -1))
         for face in faces
     ]

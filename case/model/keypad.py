@@ -13,6 +13,7 @@ import math
 from collections import namedtuple
 
 from build123d import (
+    Axis,
     Box,
     BuildLine,
     BuildSketch,
@@ -28,6 +29,7 @@ from build123d import (
     Shell,
     Solid,
     Wire,
+    chamfer,
     extrude,
     fillet,
     loft,
@@ -42,21 +44,21 @@ import params
 from .cap_marks import keytop_mark_faces, mark_cutters
 from .mic import mic_duct_or, mic_port
 from .shape import (
-    _convex_hull,
     _cut,
     _face_reach,
     _fuse,
     _hole,
     _isect,
     _offset_face,
+    _round_corners,
     _rounded_prism,
     _slab,
     _squircle_points,
     _squircle_prism,
+    _superellipse_hull,
 )
 from .stack import (
     CAP_BOTTOM,
-    CAVITY_FRONT,
     EXTERIOR,
     FDM_FACE,
     LEGACY_SWITCH_TOP,
@@ -74,10 +76,8 @@ from .stack import (
 )
 from .wheel_ring import (
     led_ring_face_r,
-    led_ring_lobe_bearing,
-    led_ring_lobe_land_z,
-    led_ring_lobe_pocket_half,
-    led_ring_lobe_refs,
+    led_ring_flange_outer_r,
+    led_ring_flange_z,
     pad_keepouts,
 )
 
@@ -884,48 +884,37 @@ def face_plan_margin(x, y, half, samples=None):
     return min(recess_spine(py).width - abs(px - cx) for px, py in outline)
 
 
-RING_LAND_ANGLES = 25
-RING_LAND_RADII = 17
-"""How each lobe pocket's land is walked, across its own arc and out along the
-radius. Both axes, not one: the face falls along the arc as well as across it,
-and the pocket's own top rises outward at 45 degrees, so neither axis alone
-finds the thinnest point."""
+RING_RELIEF_ANGLES = 720
+RING_RELIEF_RADII = 21
+"""How the shell over the flange relief is walked, round the wheel and out
+along the radius. The face falls along the arc and across it, so neither axis
+alone finds the thinnest point."""
 
 
-def ring_land_left():
-    """Thinnest shell left over a lobe pocket, face side.
+@functools.cache
+def ring_relief_roof_left():
+    """Thinnest shell left over the ceiling of led_ring_flange_relief(), face side.
 
-    This is the one wall the recessed front still keeps over the LED ring, and
-    it is the insert's whole retention as well: each lobe's 45 degree flare
-    tucks under it, so the part cannot pass outward through the face.
+    This is the one wall the recessed front still keeps over the LED ring. The
+    insert's flange stands under it, so it is also the insert's retention.
 
-    The pocket's top is a 45 degree cone standing on led_ring_face_r() at
-    led_ring_lobe_land_z(), which is set LED_RING_FACE_ROOF under the lowest
-    the built face gets across that lobe's arc. So the land is
-    LED_RING_FACE_ROOF where the 45 starts at the lobe's worst bearing, and
-    thicker everywhere else: outward, because the face falls more slowly than
-    one in one, and along the arc, because the face rises off its own worst
-    point. What dishes the face over the ring is the wheel basin past its own
-    half axis on the diagonals, and both necks on their way to the dishes
-    either side.
-
-    The walk covers each pocket from the ring's circle out to where its 45
-    crosses the cavity ceiling, which is as far as the shell gives anything up.
+    The ceiling is flat, PCBWAY_ASSEMBLY_CLEARANCE over the flange top. So the
+    wall is thinnest where the built face dishes lowest over the annulus from
+    led_ring_face_r() out to the relief. That is near the X axis, where the
+    wheel basin runs closest to the bore.
     """
     wx, wy = board.wheel_center()
+    clearance = params.PCBWAY_ASSEMBLY_CLEARANCE
+    ceiling = led_ring_flange_z()[1] + clearance
     r0 = led_ring_face_r()
+    r1 = led_ring_flange_outer_r() + clearance
     thinnest = math.inf
-    for ref in led_ring_lobe_refs():
-        bearing = led_ring_lobe_bearing(ref)
-        half = led_ring_lobe_pocket_half(ref)
-        top = led_ring_lobe_land_z(ref)
-        reach = r0 + top - CAVITY_FRONT
-        for i in range(RING_LAND_ANGLES):
-            a = bearing - half + 2 * half * i / (RING_LAND_ANGLES - 1)
-            for j in range(RING_LAND_RADII):
-                r = r0 + (reach - r0) * j / (RING_LAND_RADII - 1)
-                x, y = wx + r * math.cos(a), wy + r * math.sin(a)
-                thinnest = min(thinnest, face_floor_at(x, y) - (top - (r - r0)))
+    for i in range(RING_RELIEF_ANGLES):
+        a = 2 * math.pi * i / RING_RELIEF_ANGLES
+        for j in range(RING_RELIEF_RADII):
+            r = r0 + (r1 - r0) * j / (RING_RELIEF_RADII - 1)
+            x, y = wx + r * math.cos(a), wy + r * math.sin(a)
+            thinnest = min(thinnest, face_floor_at(x, y) - ceiling)
     return thinnest
 
 
@@ -1845,8 +1834,9 @@ def _lobe_sites(name, v2=False):
     keeps the V3 sites. It also has to carry a nib over each V2 switch, which
     sits nearer the wheel. Each nib only needs PLUNGER_D wide plus PAD_MARGIN,
     so its site reaches that far past each V2 centre and no further. A wider
-    edge would run into the D6 lobe of the ring insert. The V2 switch bodies
-    stand past that edge, under the web, and the skirt breaks over them."""
+    edge would reach further into the ring insert's arc over D6. The V2
+    switch bodies stand past that edge, under the web, and the skirt breaks
+    over them."""
     parts = board.components()
     sites = [(*parts[ref][:2], pad_reach(ref)) for ref in island_refs(name)]
     if v2:
@@ -1889,7 +1879,7 @@ def pad_keepout_overlap(v2=False):
     `v2` reads the V2 top pad's lobe in place of the V3 second lobe.
 
     Zero when each notch is cut. The keep-outs hold the lip's rotating
-    clearance, the LEDs' sight line and the ring insert's lobes free of
+    clearance, the LEDs' sight line and the ring insert's dome ring free of
     silicone."""
     worst = 0.0
     for face in (pad_lobe_face("grid"), pad_lobe_face("second", v2)):
@@ -1994,7 +1984,8 @@ def pad_lobe_face(name, v2=False, tabs=True):
 
     The outline is the convex hull of the keycap superellipse, KEY_SQUIRCLE_N,
     drawn at each site's half size. So every corner is the corner cap's flange
-    curve grown by PAD_MARGIN, and the straight runs join the outer keys.
+    curve grown by PAD_MARGIN, and the straight runs join the outer keys
+    tangent to both, so the outline is smooth and its walls have no facets.
 
     Where pad_mic_notch() says the mic clearance circle reaches the lobe, the
     lobe loses that circle, and the two corners where it meets the top edge
@@ -2006,18 +1997,11 @@ def pad_lobe_face(name, v2=False, tabs=True):
 
     The tabs go on after the clip. Each ends on the PAD_FIT line itself, and a
     clip edge that lies on a face edge leaves a sliver."""
-    points = [
-        point
-        for x, y, half in _lobe_sites(name, v2)
-        for point in _squircle_points(
-            x, y, half, half, params.KEY_SQUIRCLE_N, params.KEY_SQUIRCLE_POINTS
+    contour = Face(
+        _superellipse_hull(
+            _lobe_sites(name, v2), params.KEY_SQUIRCLE_N, params.KEY_SQUIRCLE_POINTS
         )
-    ]
-    with BuildSketch() as sketch:
-        with BuildLine():
-            Polyline(*_convex_hull(points), close=True)
-        make_face()
-    contour = sketch.sketch.faces()[0]
+    )
     y1 = pad_lobe_box(name, v2)[3]
     if pad_mic_notch(name, v2):
         mx, my = mic_port()
@@ -2035,10 +2019,8 @@ def pad_lobe_face(name, v2=False, tabs=True):
     for keepout in pad_keepouts():
         contour = max((contour - keepout).faces(), key=lambda face: face.area)
     if contour.area < whole - 1e-6:
-        # Shrink then regrow by the radius: this rounds only the convex corners.
-        r = params.PAD_JOIN_RADIUS
-        shrunk = Face(contour.outer_wire().offset_2d(-r, kind=Kind.ARC))
-        contour = Face(shrunk.outer_wire().offset_2d(r, kind=Kind.ARC))
+        # A disc rolled round the inside rounds only the convex corners.
+        contour = _round_corners(contour, params.PAD_JOIN_RADIUS)
     clipped = extrude(contour, amount=1, dir=(0, 0, 1)) & extrude(
         _pad_limit(), amount=1, dir=(0, 0, 1)
     )
@@ -2168,12 +2150,12 @@ def fdm_mark_faces(ref, blank=None):
     return keytop_mark_faces(ref, blank)
 
 
-def fdm_legend_solids(ref, blank=None):
+def fdm_legend_solids(ref, blank=None, legend_depth=None):
     """Cutters for legends on the fused FDM and TPU keytops."""
-    return mark_cutters(ref, fdm_mark_faces(ref, blank))
+    return mark_cutters(ref, fdm_mark_faces(ref, blank), legend_depth)
 
 
-def fdm_keycap(ref, legend=True):
+def fdm_keycap(ref, legend=True, legend_depth=None):
     """One solid keytop for the FDM pad, fused across its lobe web.
 
     It keeps the normal cap's visible superellipse, exposed-top fillet, and
@@ -2200,7 +2182,7 @@ def fdm_keycap(ref, legend=True):
     if not top_edges:
         raise ValueError(f"{ref}'s FDM keytop has no top perimeter edges to fillet")
     blank = fillet(top_edges, params.CAP_TOP_FILLET).clean()
-    return _cut(blank, *fdm_legend_solids(ref, blank)) if legend else blank
+    return _cut(blank, *fdm_legend_solids(ref, blank, legend_depth)) if legend else blank
 
 
 def _mic_clearance():
@@ -2372,7 +2354,7 @@ def legacy_pad_skirt():
     one still does: it pairs with a V2 board, whose parts this wall knows
     nothing about until legacy_skirt_obstacles() moves them. The V2 SW1 and SW2
     bodies stand under the lobe's wheel-side edge, so the wall opens over each.
-    An edge past them would run into the D6 lobe of the ring insert."""
+    An edge past them would reach further into the ring insert's arc over D6."""
     return _cut(
         _skirt_ring("second", PAD_SKIRT_BOTTOM, True),
         *(box for _, box in legacy_skirt_breaks()),
@@ -2397,11 +2379,22 @@ def button_pad(fdm=False, skirt=None, grooves=True, legend=True, v2=False):
     `grooves` applies only when `fdm` is true; False gives the FDM pad a plain grid web with no grooves and no edge chamfer.
     `legend` False leaves every printed keytop blank. `v2` swaps the second lobe for `legacy_top_pad`, so one part fits a V2 board.
     """
+    v3_tpu = fdm and skirt is True and not grooves and not v2
+    web_bottom = PAD_WEB_TOP - params.TPU_PAD_WEB_T if v3_tpu else PAD_WEB_BOTTOM
+    legend_depth = params.TPU_LEGEND_DEPTH if v3_tpu else None
     return _fuse(
         *(
             legacy_top_pad(skirt=bool(skirt), fdm=fdm, legend=legend)
             if v2 and name == "second"
-            else _pad_lobe(name, fdm, skirt=skirt, grooves=grooves, legend=legend)
+            else _pad_lobe(
+                name,
+                fdm,
+                skirt=skirt,
+                grooves=grooves,
+                legend=legend,
+                web_bottom=web_bottom,
+                legend_depth=legend_depth,
+            )
             for name, *_ in pad_lobes()
         )
     )
@@ -2417,6 +2410,8 @@ def _pad_lobe(
     skirt_part=None,
     legend=True,
     v2=False,
+    web_bottom=PAD_WEB_BOTTOM,
+    legend_depth=None,
 ):
     """Build one pad lobe. Each (x, y) in `nibs` adds a plunger to a V2 switch.
 
@@ -2428,7 +2423,7 @@ def _pad_lobe(
     """
     parts = board.components()
     face = pad_lobe_face(name, v2)
-    body = _slab(face, PAD_WEB_BOTTOM, PAD_WEB_TOP)
+    body = _slab(face, web_bottom, PAD_WEB_TOP)
     skirt = not fdm if skirt is None else skirt
     c = params.FDM_PAD_EDGE_CHAMFER
     if c > params.PAD_MARGIN + 1e-9:
@@ -2437,11 +2432,10 @@ def _pad_lobe(
             f"{params.PAD_MARGIN:.2f}, so it cuts under the outer keytops"
         )
     if fdm and grooves and name == "grid" and c > 0:
-        body = _fuse(
-            _slab(face, PAD_WEB_BOTTOM, PAD_WEB_TOP - c),
-            # The lobe face points -Z, so the taper needs an explicit +Z.
-            extrude(Pos(0, 0, PAD_WEB_TOP - c) * face, amount=c, dir=(0, 0, 1), taper=45),
-        )
+        # A tapered extrude of the spline outline meshes non-manifold at the
+        # tab roots. A chamfer on the top edges is the same 45 degree cut.
+        top = body.faces().sort_by(Axis.Z)[-1]
+        body = chamfer(top.outer_wire().edges(), c)
     if skirt:
         body = _fuse(body, pad_skirt(name) if skirt_part is None else skirt_part)
     raised = []
@@ -2450,7 +2444,7 @@ def _pad_lobe(
         raised.append(_stem(ref))
         raised.append(plunger(x, y, extension=plunger_extension))
         if fdm:
-            raised.append(fdm_keycap(ref, legend=legend))
+            raised.append(fdm_keycap(ref, legend=legend, legend_depth=legend_depth))
     raised.extend(
         plunger(x, y, LEGACY_SWITCH_TOP, params.LEGACY_NIB_EXTENSION)
         for x, y in nibs
@@ -2471,8 +2465,9 @@ def legacy_top_pad(skirt=False, fdm=True, legend=True):
     further -Y and lower, on the back ledges. Nibs and kept plungers both
     extend LEGACY_NIB_EXTENSION below their own switch top, so the plungers
     stay SUPPORT_GAP above the nibs.
-    The lobe has its own outline, pad_lobe_box(v2=True), which reaches the nibs
-    and stops short of the ring insert's D6 lobe.
+    The lobe has its own outline, pad_lobe_box(v2=True), which reaches the nibs.
+    The nibs fall inside the V3 outline, so this lobe takes the same notch from
+    the ring insert's arc over D6.
     `skirt` adds the one-piece TPU pad's skirt, ending level with the V3 pad's
     skirt (PAD_SKIRT_BOTTOM) and broken over the V2 parts. With `fdm` false the lobe is the
     moulded pad's: plain web, stems for the separate caps, no fused keytops.

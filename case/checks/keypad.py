@@ -19,7 +19,7 @@ one short or overlong without any volume-based check noticing either.
 Pad lobes clear the wheel: the pad is two tight rectangles now and the wheel
 bore that used to sever one slab into them is gone, so what used to be
 guaranteed by a cut has to be measured instead. The lip's rotating clearance,
-the LEDs' sight line and the ring insert's lobes all depend on it. The V2 top
+the LEDs' sight line and the ring insert's dome ring all depend on it. The V2 top
 lobe has its own outline and is read too.
 
 Recesses open: the front face is genuinely dished at the floor face_floor_at()
@@ -215,18 +215,19 @@ def grid_outer_edge(pad):
     return problems
 
 
-def plain_web_problems(pad, label):
+def plain_web_problems(pad, label, web_bottom=case.PAD_WEB_BOTTOM):
     """Probe a built pad's grid web for a plain flat slab. `label` names the pad in messages.
 
     Three vertical rays along each grid groove centreline, between keytops,
-    must read one run of PAD_WEB_T from PAD_WEB_BOTTOM to PAD_WEB_TOP. At each
+    must read one run of the requested web thickness to PAD_WEB_TOP. At each
     outer edge site, horizontal rays at mid web height and just under
     PAD_WEB_TOP must read the same edge, so the edge is square.
     """
     _, x0, y0, x1, y1 = next(box for box in case.pad_lobes() if box[0] == "grid")
     columns = keypad_model._grid_axes("x")
     rows = keypad_model._grid_axes("y")
-    z0, z1 = case.PAD_WEB_BOTTOM - 0.5, case.PAD_WEB_TOP + 0.5
+    web_t = case.PAD_WEB_TOP - web_bottom
+    z0, z1 = web_bottom - 0.5, case.PAD_WEB_TOP + 0.5
     problems = []
     for index, (orientation, centre, _, _) in enumerate(keypad_model._pad_groove_specs()):
         line = f"{orientation} groove line {index + 1}"
@@ -242,12 +243,12 @@ def plain_web_problems(pad, label):
                 ))
                 continue
             low, high = z0 + runs[0][0], z0 + runs[0][1]
-            if (abs(low - case.PAD_WEB_BOTTOM) > GROOVE_TOLERANCE
+            if (abs(low - web_bottom) > GROOVE_TOLERANCE
                     or abs(high - case.PAD_WEB_TOP) > GROOVE_TOLERANCE
-                    or abs(high - low - params.PAD_WEB_T) > GROOVE_TOLERANCE):
+                    or abs(high - low - web_t) > GROOVE_TOLERANCE):
                 problems.append(Problem(
                     f"the {label} {line} web at ({x:.2f}, {y:.2f}) runs z {low:.2f} to {high:.2f}, "
-                    f"wants {case.PAD_WEB_BOTTOM:.2f} to {case.PAD_WEB_TOP:.2f}",
+                    f"wants {web_bottom:.2f} to {case.PAD_WEB_TOP:.2f}",
                     at=(x, y, case.PAD_WEB_TOP),
                 ))
     mx, my = columns[1], rows[1]
@@ -259,7 +260,7 @@ def plain_web_problems(pad, label):
     )
     for side, (ex, ey), (dx, dy) in sides:
         edges = []
-        for z in ((case.PAD_WEB_BOTTOM + case.PAD_WEB_TOP) / 2, case.PAD_WEB_TOP - 0.05):
+        for z in ((web_bottom + case.PAD_WEB_TOP) / 2, case.PAD_WEB_TOP - 0.05):
             runs = _ray_runs(pad, (ex + 2 * dx, ey + 2 * dy, z), (ex - 2 * dx, ey - 2 * dy, z))
             if not runs:
                 problems.append(f"the {label} {side} outer edge has no material at z {z:.2f}")
@@ -519,7 +520,7 @@ def _groove_exit_problems(pad, zones, z):
     return problems
 
 
-def pad_clears_board(pad, obstacles=None, columns=None, floor=None):
+def pad_clears_board(pad, obstacles=None, columns=None, floor=None, web_bottom=case.PAD_WEB_BOTTOM):
     """The built pad below its web keeps PAD_SKIRT_CLEARANCE off every board part.
 
     The plungers are meant to land on their switches, so a cylinder around each
@@ -532,7 +533,7 @@ def pad_clears_board(pad, obstacles=None, columns=None, floor=None):
     """
     parts = board.components()
     z0 = case.SWITCH_TOP - params.PLUNGER_SWITCH_EXTENSION - 1 if floor is None else floor
-    z1 = case.PAD_WEB_BOTTOM - case.MERGE
+    z1 = web_bottom - case.MERGE
     below = Compound(pad.intersect(Pos(0, 0, (z0 + z1) / 2) * Box(400, 400, z1 - z0)).solids())
     if columns is None:
         columns = [parts[ref][:2] for ref in board.refs("SW")]
@@ -1953,11 +1954,8 @@ def blank_tpu_pads(pairs):
     the exact centre, so the volume reading backs it.
     """
     refs = case.cap_refs()
-    marks = sum(
-        _volume(shape) for ref in refs for shape in case.fdm_legend_solids(ref)
-    )
     problems, lines = [], []
-    for label, blank, twin, lobes in pairs:
+    for label, blank, twin, lobes, legend_depth in pairs:
         a, b = blank.bounding_box(), twin.bounding_box()
         for axis in "XYZ":
             for end in ("min", "max"):
@@ -1980,6 +1978,11 @@ def blank_tpu_pads(pairs):
                         part=TPU_PART,
                     )
                 )
+        marks = sum(
+            _volume(shape)
+            for ref in refs
+            for shape in case.fdm_legend_solids(ref, legend_depth=legend_depth)
+        )
         gain = _volume(blank) - _volume(twin)
         if not 0 < gain < marks:
             problems.append(

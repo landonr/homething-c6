@@ -13,8 +13,6 @@ from build123d import (
     Polygon,
     Rectangle,
     RectangleRounded,
-    Shell,
-    Solid,
     Compound,
     chamfer,
     extrude,
@@ -25,7 +23,7 @@ import board
 import cache
 import params
 
-from .backform import back_form
+from .backform import back_body
 from .caps import _key_prism, cap_counterbore, cap_face_hole, cap_face_hole_lead_in
 from .hardware import (
     end_screw_block,
@@ -63,7 +61,6 @@ from .stack import (
     LAP_OUT,
     MERGE,
     SHELL_SEAM,
-    SHELL_BACK,
     SHELL_FRONT,
     SKIRT_BOTTOM,
     SKIRT_OUT,
@@ -622,19 +619,11 @@ def back_shell(one_piece=False):
     print of it blinds U2, so a Somos Ledo or other opaque back must use the
     two-part build.
     """
-    inner, outer = _profiles()
-    form = back_form(0, 0)
+    exterior = back_body(0, 0, 0, SHELL_SEAM)
     # Inset by the wall and lifted by the floor, so the shell keeps its thickness
     # around the rounded corner instead of thinning into it.
-    cavity = back_form(params.WALL, params.FLOOR, params.FLOOR)
-
-    exterior = _isect(_slab(outer, SHELL_BACK, SHELL_SEAM), form)
-    shell = _cut(
-        exterior,
-        _isect(_slab(inner, SHELL_BACK, SHELL_SEAM + 1), cavity),
-        *skirt_relief(),
-        *seam_shadow(),
-    )
+    cavity = back_body(params.WALL, params.FLOOR, params.FLOOR, SHELL_SEAM + 1)
+    shell = _cut(exterior, cavity, *skirt_relief(), *seam_shadow())
 
     # U2 receives through this shell's floor. Its opening and inside flange
     # rebate stay back-only; D1 and USB retain their shared end-wall cuts.
@@ -667,77 +656,80 @@ def _cap_face_hole_cut(ref, fdm=False):
 
     The recessed front meets a key hole at different Z around its perimeter,
     so a post-boolean edge chamfer is a fragmented non-planar loop that OCCT
-    cannot chamfer reliably. Build a triangulated taper from the face height at
-    each outline point instead. The straight prism beneath it preserves the
-    guide and the counterbore shoulder preserves the cap's retention.
+    cannot chamfer reliably. Build a ruled taper on the face height at each
+    outline point instead. The straight prism beneath it preserves the guide
+    and the counterbore shoulder preserves the cap's retention.
 
-    The triangles come from cap_face_hole_lead_in(), which counterbore_land()
-    also reads, so the land arithmetic sees the surface this cut leaves.
+    The taper is cap_face_hole_lead_in(), whose slope counterbore_land() also
+    reads, so the land arithmetic sees the surface this cut leaves.
     """
     x, y = board.components()[ref][:2]
-    taper = Solid(
-        Shell([Polygon(*corners) for _, corners in cap_face_hole_lead_in(ref, fdm)])
-    )
     return _fuse(
-        _key_prism(x, y, cap_face_hole(ref), CAVITY_FRONT - 1, SHELL_FRONT + 1), taper
+        _key_prism(x, y, cap_face_hole(ref), CAVITY_FRONT - 1, SHELL_FRONT + 1),
+        cap_face_hole_lead_in(ref, fdm),
     )
+
+
+def _front_cuts(fdm):
+    """Every cut of the front's main boolean that the wheel does not set."""
+    parts = board.components()
+    # Every key takes two holes now: the counterbore its cap's flange rides in,
+    # and the narrower hole through the face land above that. The face hole runs
+    # the full depth rather than stopping at the shoulder, which is harmless
+    # because it is strictly inside the counterbore.
+    keys = []
+    for ref in board.refs("SW"):
+        x, y = parts[ref][:2]
+        keys.append(
+            _key_prism(x, y, cap_counterbore(ref), CAVITY_FRONT - 1, COUNTERBORE_TOP)
+        )
+        keys.append(_cap_face_hole_cut(ref, fdm))
+    return [
+        end_screw_pilot(),
+        *catch_windows(),
+        *side_catch_pockets(),
+        mic_bore(fdm),
+        *keys,
+        keypad_outline_groove() if fdm else keypad_recess_cut(),
+        *shared_cuts(),
+    ]
+
+
+def _wheel_cuts(fdm, one_piece):
+    """The cuts round the wheel. front_shell() makes them last."""
+    return [
+        wheel_opening(CAVITY_FRONT - 1, SHELL_FRONT + 1, fdm),
+        led_ring_bore_round_cut() if one_piece else led_ring_channel(fdm),
+        wheel_lip_relief(),
+    ]
+
+
+def _reach(cuts, solids):
+    """The cuts whose bounding box reaches the bounding box of one of `solids`."""
+    boxes = [solid.bounding_box() for solid in solids]
+
+    def apart(a, b):
+        return any(
+            getattr(a.min, axis) > getattr(b.max, axis) + 0.01
+            or getattr(b.min, axis) > getattr(a.max, axis) + 0.01
+            for axis in "XYZ"
+        )
+
+    return [
+        cut for cut in cuts
+        if any(not apart(cut.bounding_box(), box) for box in boxes)
+    ]
 
 
 @cache.solid
-def front_shell(fdm=False, one_piece=False):
-    """The front shell. `fdm` swaps the one cut the face is finished with.
+def front_blank(fdm=False):
+    """The front shell before the cuts round the wheel.
 
-    Everything under the face is identical between the two, and deliberately
-    so: the same ledges, ceiling, holes, counterbores, ducts and skirt, so a
-    cap, a pad and a back shell fit either one. Two things differ, both on the
-    outer plane. The recessed front takes keypad_recess_cut(), the dish the keys
-    sit in with a round-topped chamfer round its rim (params.RECESS_CHAMFER_W);
-    the FDM front takes keypad_outline_groove(), that same recess's plan
-    outline as a shallow slot, and stays flat everywhere else, because a dish
-    that shallow over a span that wide cannot be printed face down and face down
-    is the only way to print this part without support on its one cosmetic
-    surface. And that face is built at front_face(fdm) rather than at
-    SHELL_FRONT: flattening the dish at the raised level would keep every bit of
-    material the dish removed, so the FDM face lands at the sunken level instead
-    and the part comes out as slim as the one it stands in for. Its top edge
-    carries a 45 degree chamfer where the recessed front has a round, leaving
-    flat face outside the finer groove. See
-    params.FDM_FACE_DROP, params.FDM_OUTLINE_W and params.EDGE_R_FRONT_FDM.
-
-    The recessed front's face is not flat. It is the superellipse that
-    face_z() states, crown at SHELL_FRONT, rolled down into every wall to
-    FACE_WALL_TOP. face_body() builds it. The FDM face stays flat, because it
-    prints face down.
-
-    `one_piece` is the recessed front with led_ring_insert() fused into it, as
-    one solid for a clear SLS or SLA print. Each fit between the two parts
-    closes to an overlap:
-
-    - This front keeps shell material across the ring bore. The face over the
-      ring follows the dish with no joint line.
-    - The lobe pockets are part of led_ring_channel(), so this front keeps
-      their material too.
-    - Each lobe stops RING_LOBE_FIT under the cavity ceiling.
-      led_ring_lobe_fills() closes that gap. They go in before the key cuts,
-      so a counterbore over a lobe stays open.
-
-    The ring's inner edge takes the insert's round. led_ring_bore_round_cut()
-    cuts the same led_ring_bore_round() arc that ends the insert's top.
-
-    The lobes go in after every cut, so no cut changes them and the domes stay
-    as the insert has them. The feet stay out, because a fused ring cannot come
-    loose. Everything else is the recessed front's, so a cap, a pad and a back
-    shell fit it.
-
-    Light reaches the face only through the part's own material, and the whole
-    front then glows, not only the ring. A dyed or opaque print of it lights
-    nothing, so a Somos Taurus or other opaque shell must use the two-part
-    build.
+    Nothing here reads a parameter of the wheel opening, the LED ring or the
+    ring insert. So a change to the ring keeps this blob, and front_shell()
+    only makes the last cuts again. Those cuts are most of what an experiment
+    on the ring changes, and this body is most of what a front costs to build.
     """
-    if fdm and one_piece:
-        raise ValueError(
-            "the one-piece front is the recessed front, so it has no FDM version"
-        )
     # The body is built to its own face and finished there before any key or
     # wheel hole is cut into it: the only top edge loop is the outer perimeter,
     # so its chamfer or roll cannot land on an aperture's own edge.
@@ -779,35 +771,84 @@ def front_shell(fdm=False, one_piece=False):
         grip_skirt_relief(),
     )
 
-    parts = board.components()
-    # Every key takes two holes now: the counterbore its cap's flange rides in,
-    # and the narrower hole through the face land above that. The face hole runs
-    # the full depth rather than stopping at the shoulder, which is harmless
-    # because it is strictly inside the counterbore.
-    keys = []
-    for ref in board.refs("SW"):
-        x, y = parts[ref][:2]
-        keys.append(
-            _key_prism(x, y, cap_counterbore(ref), CAVITY_FRONT - 1, COUNTERBORE_TOP)
+    return _cut(shell, *_front_cuts(fdm))
+
+
+@cache.solid
+def front_shell(fdm=False, one_piece=False):
+    """The front shell. `fdm` swaps the one cut the face is finished with.
+
+    Everything under the face is identical between the two, and deliberately
+    so: the same ledges, ceiling, holes, counterbores, ducts and skirt, so a
+    cap, a pad and a back shell fit either one. Two things differ, both on the
+    outer plane. The recessed front takes keypad_recess_cut(), the dish the keys
+    sit in with a round-topped chamfer round its rim (params.RECESS_CHAMFER_W);
+    the FDM front takes keypad_outline_groove(), that same recess's plan
+    outline as a shallow slot, and stays flat everywhere else, because a dish
+    that shallow over a span that wide cannot be printed face down and face down
+    is the only way to print this part without support on its one cosmetic
+    surface. And that face is built at front_face(fdm) rather than at
+    SHELL_FRONT: flattening the dish at the raised level would keep every bit of
+    material the dish removed, so the FDM face lands at the sunken level instead
+    and the part comes out as slim as the one it stands in for. Its top edge
+    carries a 45 degree chamfer where the recessed front has a round, leaving
+    flat face outside the finer groove. See
+    params.FDM_FACE_DROP, params.FDM_OUTLINE_W and params.EDGE_R_FRONT_FDM.
+
+    The recessed front's face is not flat. It is the superellipse that
+    face_z() states, crown at SHELL_FRONT, rolled down into every wall to
+    FACE_WALL_TOP. face_body() builds it. The FDM face stays flat, because it
+    prints face down.
+
+    `one_piece` is the recessed front with led_ring_insert() fused into it, as
+    one solid for a clear SLS or SLA print. Each fit between the two parts
+    closes to an overlap:
+
+    - This front keeps shell material across the ring bore. The face over the
+      ring follows the dish with no joint line.
+    - This front does not cut led_ring_flange_relief(), so the flange and
+      the shell over it are one material.
+    - Outside the flange rim, the dome ring stops RING_LOBE_FIT under the
+      cavity ceiling. led_ring_lobe_fills() closes that gap. They go in before
+      the key cuts, so a counterbore over the ring stays open.
+
+    The ring's inner edge takes the insert's round. led_ring_bore_round_cut()
+    cuts the same led_ring_bore_round() arc that ends the insert's top.
+
+    The build is front_blank() and then the cuts round the wheel. A set
+    difference does not depend on the order of its cuts, so the shell is the
+    same solid as one boolean with every cut. On the one-piece front, the fills
+    go into a blank that already has its key cuts. So _reach() gives the cuts
+    of _front_cuts() that reach a fill, and those cuts run again.
+
+    The arcs of the dome ring go in after every cut, so no cut changes them
+    and the dome stays as the insert has it. The feet stay out, because a
+    fused ring cannot come loose. Everything else is the recessed front's, so
+    a cap, a pad and a back shell fit it.
+
+    Light reaches the face only through the part's own material, and the whole
+    front then glows, not only the ring. A dyed or opaque print of it lights
+    nothing, so a Somos Taurus or other opaque shell must use the two-part
+    build.
+    """
+    if fdm and one_piece:
+        raise ValueError(
+            "the one-piece front is the recessed front, so it has no FDM version"
         )
-        keys.append(_cap_face_hole_cut(ref, fdm))
+    # Each step below is one boolean with all of its tools. A boolean on the
+    # finished blank is slow, and one for each tool made the one-piece front
+    # cost four times as much. The tools of one step do not touch each other.
+    shell = front_blank(fdm=True) if fdm else front_blank()
     if one_piece:
-        shell = _fuse(shell, *led_ring_lobe_fills())
-    shell = _cut(
-        shell,
-        end_screw_pilot(),
-        *catch_windows(),
-        *side_catch_pockets(),
-        wheel_opening(CAVITY_FRONT - 1, SHELL_FRONT + 1, fdm),
-        *([led_ring_bore_round_cut()] if one_piece else [led_ring_channel(fdm)]),
-        wheel_lip_relief(),
-        mic_bore(fdm),
-        *keys,
-        keypad_outline_groove() if fdm else keypad_recess_cut(),
-        *shared_cuts(),
-    )
+        fills = led_ring_lobe_fills()
+        again = _reach(_front_cuts(False), fills)
+        shell = shell.fuse(*fills)
+        if again:
+            shell = shell.cut(*again)
+    shell = shell.cut(*_wheel_cuts(fdm, one_piece))
     if one_piece:
-        shell = _fuse(shell, *led_ring_lobes())
+        shell = shell.fuse(*led_ring_lobes())
     elif not fdm:
-        shell = _cut(shell, led_ring_flange_relief())
+        shell = shell.cut(led_ring_flange_relief())
+    shell = shell.clean()
     return shell

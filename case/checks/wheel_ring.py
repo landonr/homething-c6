@@ -46,11 +46,12 @@ insert's bore, because the shell has no web left to carry one. And the web the
 widening and its mouth chamfer are spent out of still stands on the FDM front,
 which is the one front that still has a web at all.
 
-Pressed caps clear the lobes: a cap pressed through SWITCH_TRAVEL must keep
-RING_LOBE_FIT off every lobe of the ring insert. SW6 stands over the D7 lobe,
-and its flange edge reaches past the lobe's outer face in plan, so the
-RING_LOBE_SHOULDER chamfer is all that keeps the two apart. Read on the lobe
-section along each bearing of its wedge, and then on the built cap and insert.
+Pressed caps clear the dome ring: a cap pressed through SWITCH_TRAVEL must
+keep RING_LOBE_FIT off every arc of the ring insert's dome ring. SW6 stands
+over the arc at D7, and its flange edge reaches past the arc's outer face in
+plan, so the RING_LOBE_SHOULDER chamfer is all that keeps the two apart. Read
+on the ring section along the bearings of each arc, and then on the built cap
+and insert.
 
 Wheel rotation clearance: nothing of the pad or the front shell may intrude
 inside the wheel's rotating envelope, at the lip's own clearance radius at and
@@ -101,10 +102,10 @@ def light_path(shells, pad, insert):
     The last leg is the insert's now rather than the shell's, and it is read
     on the band rather than straight over the package. The ring stops short of
     the LEDs at led_ring_face_r(), so a column over a package leaves the band
-    entirely: what it meets above the lobe is the land of shell that lobe tucks
-    under, which is not the path the light takes. The light goes up into the
-    dome, in through the lobe's flare, and out through the band, so that is
-    where this reads it.
+    entirely: what it meets above the lobe is the shell over the flange
+    relief, which is not the path the light takes. The light goes up into the
+    dome, in through the lobe and the flange, and out through the band, so that
+    is where this reads it.
     """
     problems = _ring_stack_sane()
     if problems:
@@ -123,7 +124,7 @@ def light_path(shells, pad, insert):
         # The package's own column, not its footprint. It ends under the
         # lowest the dome gets across the column's own width, because the dome
         # is a surface of revolution and so changes across it in x and y.
-        low, high = _dome_span(ref, x, y, PROBE_D / 2)
+        low, high = _dome_span(x, y, PROBE_D / 2)
         air = Pos(x, y, (z0 + low) / 2) * Cylinder(
             radius=PROBE_D / 2, height=low - z0 - 0.02
         )
@@ -135,14 +136,14 @@ def light_path(shells, pad, insert):
                 f"package than RING_LOBE_GAP"
             )
 
-        # Over the dome the lobe has to be solid, so the light enters material
+        # Over the dome the ring has to be solid, so the light enters material
         # rather than crossing the dome and coming straight back out.
-        lid = _lobe_top(ref, math.hypot(x - wx, y - wy) + PROBE_D / 2)
+        lid = _lobe_top(math.hypot(x - wx, y - wy) + PROBE_D / 2)
         dome = Pos(x, y, (high + lid) / 2) * Cylinder(
             radius=PROBE_D / 2, height=lid - high - 0.04
         )
         if _fill_fraction(insert, dome) < BAND_FILL_MIN:
-            problems.append(f"{ref} has no solid lobe over its dome to shine into")
+            problems.append(f"{ref} has no solid dome ring over it to shine into")
 
         # Then the band on this LED's own bearing, which is what carries the
         # light to the face. The column spans the band's whole depth, so it
@@ -165,30 +166,30 @@ def light_path(shells, pad, insert):
     return problems
 
 
-def _dome_span(ref, x, y, half):
-    """(lowest, highest) of `ref`'s dome over a probe of radius `half` centred
-    at (x, y): its centre and eight points on its rim.
+def _dome_span(x, y, half):
+    """(lowest, highest) of the dome over a probe of radius `half` centred at
+    (x, y): its centre and eight points on its rim.
 
     The dome is a surface of revolution, so it changes across a probe disc in
     both x and y. A column that has to stand clear under it needs the lowest
     reading, and one that has to stand in material over it needs the
     highest."""
     wx, wy = board.wheel_center()
-    zs = [case.led_ring_lobe_dome_z(ref, math.hypot(x - wx, y - wy))]
+    zs = [case.led_ring_lobe_dome_z(math.hypot(x - wx, y - wy))]
     for i in range(8):
         a = i * math.pi / 4
         px, py = x + half * math.cos(a), y + half * math.sin(a)
-        zs.append(case.led_ring_lobe_dome_z(ref, math.hypot(px - wx, py - wy)))
+        zs.append(case.led_ring_lobe_dome_z(math.hypot(px - wx, py - wy)))
     return min(zs), max(zs)
 
 
-def _lobe_top(ref, r):
-    """Height of `ref`'s lobe's own top surface at radius `r`.
+def _lobe_top(r):
+    """Height of the two-part insert's top over the dome ring at radius `r`.
 
-    The 45 degree flare over the stretch it covers, the flat just under the
-    cavity ceiling past the knee where that flare ends, and the
-    RING_LOBE_SHOULDER chamfer down to the outer face."""
-    lid = case.led_ring_lobe_lid(ref)
+    The flange top out to the flange rim, the round down to the flat top
+    RING_LOBE_FIT under the cavity ceiling, and the RING_LOBE_SHOULDER chamfer
+    down to the outer face."""
+    lid = case.led_ring_lobe_lid()
     if r <= lid[0][0]:
         return lid[0][1]
     for (r0, z0), (r1, z1) in zip(lid, lid[1:]):
@@ -295,28 +296,17 @@ A floor rather than a design target: the probes need somewhere to stand, and a
 ring glowing through a slit narrower than this is not the ring the feature is
 for."""
 
-RING_LAND_MIN = 0.98
-"""Thinnest shell the land over a lobe pocket may come back at.
-
-It is the one wall the recessed front still keeps over the LED ring, and it is
-the insert's whole retention. LED_RING_FACE_ROOF is the PCBWay SLS minimum and
-sets the land by construction, so this floor sits just under it. The difference
-allows for the fitted face, which is a spline and not the formula the land is
-measured off.
-
-Thinner than this and the land is both under the minimum wall and a weaker
-catch than it was designed to be."""
-
 ROOF_LEFT_MIN = 0.78
 """Thinnest roof the FDM front may keep over its own LED channel.
 
 The print sets this limit, not the light: a thicker shell diffuses better, but
 less light gets through it. PCBWay publishes a minimum wall of 0.8 mm for SLA
-resin, and a thinner wall puts the order on hold. LED_RING_FACE_ROOF is that
-minimum, and this floor is just under it.
+resin, and a thinner wall puts the order on hold. This floor is just under that
+minimum.
 
 Only checks/fdm.py reads it now. The recessed front keeps no roof over the ring
-at all, so RING_LAND_MIN is what holds its one remaining wall there."""
+at all. led_ring_fit() holds its one remaining wall there, the shell over the
+flange relief, to FAB_MIN_WALL."""
 
 LED_RING_SAMPLES = 24
 """Angles sampled around the channel for led_ring: 15 degrees apart, a few
@@ -375,11 +365,10 @@ def _ring_crop_box(wx, wy, r_in, r_out, angles, z_lo):
 
 def _ring_stack_sane():
     """Arithmetic bounds the probes need before they can even be built: the
-    band has to be wide enough to stand a probe in, the land over a lobe pocket
-    has to be real shell, and the ring's circle has to sit inside the cavity
-    wall it is derived off. Without these the probe cylinders come out with
-    non-positive heights or standing in material, and the pass dies in
-    build123d instead of reporting what went wrong."""
+    band has to be wide enough to stand a probe in, and the ring's circle has
+    to sit inside the cavity wall it is derived off. Without these the probe
+    cylinders come out with non-positive heights or standing in material, and
+    the pass dies in build123d instead of reporting what went wrong."""
     problems = []
     insert_radius = wheel_ring_model.led_ring_insert_outer_r()
     band = insert_radius - case.WHEEL_OPENING_R
@@ -390,14 +379,6 @@ def _ring_stack_sane():
             f"{insert_radius:.2f}, so RING_LIFT_CLEAR "
             f"{params.RING_LIFT_CLEAR:.2f} has pulled the circle in too far or "
             "the cavity wall has moved in on it"
-        )
-    land = case.ring_land_left()
-    if land <= RING_LAND_MIN:
-        problems.append(
-            f"the shell leaves only {land:.2f} of land over a lobe pocket, "
-            f"wants {RING_LAND_MIN:.2f}: LED_RING_FACE_ROOF "
-            f"{params.LED_RING_FACE_ROOF:.2f} is too thin, or the keypad recess "
-            "dishes the face lower over a lobe than led_ring_lobe_land_z() saw"
         )
     return problems
 
@@ -479,12 +460,12 @@ def led_ring(front, insert):
     The insert's radial run is measured just over the seat its underside steps
     at. Its inner end has to be the wheel bore, because that is what carries
     the light to the knob and what the shell no longer has a seat at. Its outer
-    end at that height is whatever closed the run, which at the six LED
-    bearings is a lobe's flare and not the circle.
+    end at that height is whatever closed the run. The flange and the lobes
+    stand under that height, so on every bearing it is the band's outer face.
 
-    Roundness is a second ray, run just under the band's own top, where every
-    flare has ended. Its outer end has to be the insert radius within
-    BAND_OUTER_TOLERANCE, and that is what proves the ring came out round: the
+    Roundness is a second ray, run just under the band's own top. Its outer end
+    has to be the insert radius within BAND_OUTER_TOLERANCE, and that is what
+    proves the ring came out round: the
     circle is the same on every bearing by construction, so a reading that
     wanders is a kinked line on the front of the remote. A ring severed
     anywhere reads as no run at all on its bearing, and a ring merely pinched
@@ -577,10 +558,8 @@ def led_ring(front, insert):
                 )
                 continue
             # Roundness is read near the top of the band and not at z_ray.
-            # At the six LED bearings a lobe's flare stands outside the circle
-            # lower down, by design: it is what tucks under the land. The
-            # circle that has to be round is the one the face shows, so this
-            # ray runs just under the band's own top, over every flare.
+            # The circle that has to be round is the one the face shows, so
+            # this ray runs just under the band's own top.
             radii = [
                 case.WHEEL_OPENING_R + (circle - case.WHEEL_OPENING_R) * k / 8
                 for k in range(9)
@@ -612,8 +591,8 @@ def led_ring(front, insert):
                 )
                 continue
 
-            # Use the common radial span. The lower ray can exit through a
-            # lobe beyond the band, and the lip relief steps in at LIP_CLEAR_R.
+            # Use the common radial span of both rays. The lip relief steps
+            # in at LIP_CLEAR_R.
             deep_in = max(inner, face_inner, case.LIP_CLEAR_R)
             deep_out = min(outer, face_outer)
             deep_r = (deep_in + deep_out) / 2
@@ -652,8 +631,46 @@ def led_ring(front, insert):
     return problems
 
 
+RELIEF_ROOF_RADII = 13
+"""Radii each relief roof ray stands at, from the bore out to the relief wall.
+The face dishes across the annulus, so one radius cannot find the least wall."""
+
+SPAN_PROBE_STEP = math.radians(5.0)
+"""Largest bearing step between two fit probes along one arc of the dome
+ring. Each arc is one revolved section, so a probe every few degrees reads all
+of it."""
+
+
+def _span_bearings(span, margin):
+    """Bearings in radians along the arc `span` of led_ring_lobe_spans(),
+    `margin` inside each end and no more than SPAN_PROBE_STEP apart."""
+    start, end, _ = span
+    start, end = start + margin, end - margin
+    steps = max(1, math.ceil((end - start) / SPAN_PROBE_STEP))
+    return [start + (end - start) * k / steps for k in range(steps + 1)]
+
+
+def _span_label(span):
+    """Name of the arc `span` by its first and last LED."""
+    refs = span[2]
+    return refs[0] if len(refs) == 1 else f"{refs[0]} to {refs[-1]}"
+
+
 def led_ring_fit(front, insert):
-    """Measure the built gap at the ring band and the three pocket surfaces."""
+    """Measure the built gaps between the insert and the recessed front, and
+    the shell left over the flange relief.
+
+    The band seam is read on LED_RING_SAMPLES bearings. Along each arc of the
+    dome ring, the flange rim and the flange top must clear the relief, and
+    the arc's flat top must clear the cavity ceiling. Each gap must be
+    PCBWAY_ASSEMBLY_CLEARANCE.
+
+    The shell over the relief ceiling is the one wall the front keeps over the
+    ring, and the flange bears on it. It is read on the LED bearings and
+    midway between them, which includes the X axis, where the wheel basin
+    dishes the face lowest. It must be FAB_MIN_WALL for FAB_PROCESS.
+
+    Returns (problems, least gap, least shell over the relief)."""
     wx, wy = board.wheel_center()
     required = params.PCBWAY_ASSEMBLY_CLEARANCE
     circle = case.led_ring_face_r()
@@ -697,48 +714,103 @@ def led_ring_fit(front, insert):
             point(insert_radius, angle, z), (math.cos(angle), math.sin(angle), 0),
         )
 
-    for ref in case.led_ring_lobe_refs():
-        angle = case.led_ring_lobe_bearing(ref)
-        half = case.led_ring_lobe_half(ref)
-        (rim, top), (knee, flat), (flat_end, _) = (
-            wheel_ring_model.led_ring_lobe_lid(ref)[:3]
-        )
-        flat_start = circle + case.led_ring_lobe_land_z(ref) - case.CAVITY_FRONT
-        r = (circle + knee) / 2
-        z = top + rim - r
-        diagonal = 1 / math.sqrt(2)
-        for bearing in (angle - half / 2, angle, angle + half / 2):
+    rim = wheel_ring_model.led_ring_flange_outer_r()
+    _, flange_top = wheel_ring_model.led_ring_flange_z()
+    relief_r = rim + required
+    ceiling = flange_top + required
+    flat = wheel_ring_model.led_ring_lobe_flat()
+    flat_end = max(
+        r for r, z in wheel_ring_model.led_ring_lobe_lid() if abs(z - flat) < 1e-9
+    )
+    # Stay off each arc's end planes, as the flange fit does.
+    for span in wheel_ring_model.led_ring_lobe_spans():
+        name = _span_label(span)
+        for bearing in _span_bearings(span, CONTOUR_FOOT_MARGIN):
+            out = (math.cos(bearing), math.sin(bearing), 0)
+            deg = f"{math.degrees(bearing) % 360:.1f} degrees"
             probe(
-                f"{ref} lobe slope", point(r, bearing, z),
-                (math.cos(bearing) * diagonal, math.sin(bearing) * diagonal, diagonal),
+                f"{name} arc flange rim at {deg}",
+                point(rim, bearing, (case.CAVITY_FRONT + flange_top) / 2), out,
             )
             probe(
-                f"{ref} lobe flat", point((flat_start + flat_end) / 2, bearing, flat),
-                (0, 0, 1),
+                f"{name} arc flange top at {deg}",
+                point((circle + rim) / 2, bearing, flange_top), (0, 0, 1),
             )
-        side_z = (case.CAVITY_FRONT + z) / 2
-        for sign in (-1, 1):
-            bearing = angle + sign * half
             probe(
-                f"{ref} lobe side {sign:+d}", point(r, bearing, side_z),
-                (-sign * math.sin(bearing), sign * math.cos(bearing), 0),
+                f"{name} arc flat top at {deg}",
+                point((relief_r + flat_end) / 2, bearing, flat), (0, 0, 1),
             )
 
-    return problems, min(gaps, default=math.inf)
+    # The flange bears on this wall, so it is read on the built front from
+    # the relief up, at the LEDs and midway between them.
+    bearings = sorted(
+        wheel_ring_model._lobe_at(ref)[0] for ref in case.led_ring_lobe_refs()
+    )
+    between = [
+        (a + (b if b > a else b + math.tau)) / 2
+        for a, b in zip(bearings, bearings[1:] + bearings[:1])
+    ]
+    least_wall = params.FAB_MIN_WALL[params.FAB_PROCESS]
+    roof = math.inf
+    for bearing in bearings + between:
+        for k in range(RELIEF_ROOF_RADII):
+            r = circle + 0.05 + (relief_r - circle - 0.1) * k / (RELIEF_ROOF_RADII - 1)
+            start = point(r, bearing, ceiling - required / 2)
+            runs = _ray_runs(front, start, (*start[:2], case.SHELL_FRONT + 1))
+            label = f"over the flange relief at {math.degrees(bearing) % 360:.1f} degrees, r {r:.2f}"
+            if not runs or runs[0][0] > required:
+                problems.append(Problem(f"the front has no ceiling {label}", at=start))
+                continue
+            wall = runs[0][1] - runs[0][0]
+            roof = min(roof, wall)
+            if wall < least_wall - 1e-6:
+                problems.append(Problem(
+                    f"the front keeps {wall:.3f} mm {label}, under FAB_MIN_WALL "
+                    f"{least_wall:.2f} for {params.FAB_PROCESS}",
+                    at=start,
+                ))
+
+    return problems, min(gaps, default=math.inf), roof
 
 
-FLANGE_PROBE_TOL = 1e-5
-"""Numerical allowance for rays against coincident BRep boundaries."""
+FLANGE_PROBE_TOL = 1e-4
+"""Numerical allowance for rays against coincident BRep boundaries.
+
+The edge where each skirt notch's ceiling meets the relief cylinder carries
+about 2e-5 of tolerance. At 1e-5, the insertion path ray reads that edge as
+material."""
+
+
+CONTOUR_PROBE_TOL = 2e-3
+"""Allowance between the built flange underside and the analytic dome. The
+dome is a polyline section, and each chord sags under the curve by much less
+than this."""
+
+CONTOUR_FOOT_MARGIN = math.radians(1.0)
+"""Bearing margin past each foot's side, and either side of each end of an arc
+of the dome ring, where the contour probe does not read, so a ray does not
+land on a side plane."""
 
 
 def led_ring_flange_fit(front, insert, pad, caps):
-    """The built seam is backed by the insert and has room to assemble."""
+    """The built seam is backed by the insert and has room to assemble.
+
+    Off the feet, the flange's underside must read as the dome inside
+    led_ring_dome_cross_r() and flat outside it. Along an arc of the dome
+    ring, the dome continues outside it."""
     wx, wy = board.wheel_center()
     bore = case.led_ring_face_r()
     band = wheel_ring_model.led_ring_insert_outer_r()
     outer = wheel_ring_model.led_ring_flange_outer_r()
     low, high = wheel_ring_model.led_ring_flange_z()
     clearance = params.PCBWAY_ASSEMBLY_CLEARANCE
+    cross = wheel_ring_model.led_ring_dome_cross_r()
+    contour_radii = [
+        case.LIP_CLEAR_R + (cross - case.LIP_CLEAR_R) * k / 4 for k in (1, 2, 3)
+    ] + [(cross + outer) / 2]
+    feet = wheel_ring_model.led_ring_foot_angles()
+    foot_half = wheel_ring_model.led_ring_foot_half()
+    spans = wheel_ring_model.led_ring_lobe_spans()
     problems = []
     for station in range(case.LED_RING_STATIONS):
         # Stay off shared loft edges, including at the two narrow side walls.
@@ -806,6 +878,58 @@ def led_ring_flange_fit(front, insert, pad, caps):
         start = point(sweep_r, SKIRT_BOTTOM - clearance)
         if _ray_runs(front, start, point(sweep_r, high)):
             problems.append(Problem(f"the ring flange insertion path is obstructed {label}", at=start))
+
+        # Off the feet, the flange's underside is the dome inside the crossing
+        # and flat outside it. On an arc, the dome continues outside it.
+        def off(bearing):
+            return abs((angle - bearing + math.pi) % math.tau - math.pi)
+
+        if any(off(foot) < foot_half + CONTOUR_FOOT_MARGIN for foot in feet):
+            continue
+        if any(min(off(s0), off(s1)) < CONTOUR_FOOT_MARGIN for s0, s1, _ in spans):
+            continue
+        on_lobe = any((angle - s0) % math.tau < s1 - s0 for s0, s1, _ in spans)
+        for r in contour_radii:
+            dome = case.led_ring_lobe_dome_z(r)
+            want = dome if r < cross or on_lobe else low
+            start = point(r, case.BOARD_TOP)
+            runs = _ray_runs(insert, start, point(r, high))
+            hit = case.BOARD_TOP + runs[0][0] if runs else None
+            if hit is None or abs(hit - want) > CONTOUR_PROBE_TOL:
+                seen = "nothing" if hit is None else f"{hit:.3f}"
+                problems.append(Problem(
+                    f"the ring flange's underside reads {seen} at r {r:.2f} "
+                    f"{label}, against the dome contour at {want:.3f}",
+                    at=start,
+                ))
+
+    # PCBWay reads the lip past the band as a wall. checks/fab.py cannot, because
+    # its rays cross the lip through the full flange height. Along an arc, the
+    # dome ring's round stands outside the flange rim, so the lip is read on
+    # each foot between two arcs. Two of them stand on the X axis, where the
+    # skirt beside the relief is thinnest.
+    least = params.RING_FLANGE_LIP_MIN
+    for angle in wheel_ring_model.led_ring_foot_angles():
+        if any((angle - s0) % math.tau < s1 - s0 for s0, s1, _ in spans):
+            continue
+        ux, uy = math.cos(angle), math.sin(angle)
+        far, near = outer + 1.0, band - 1.0
+        faces = []
+        for z in ((low + high) / 2, high + clearance / 2):
+            start = (wx + far * ux, wy + far * uy, z)
+            runs = _ray_runs(insert, start, (wx + near * ux, wy + near * uy, z))
+            faces.append(far - runs[0][0] if runs else None)
+        label = f"at {math.degrees(angle):.1f} degrees"
+        if None in faces:
+            problems.append(Problem(f"the ring flange lip cannot be read {label}", at=start))
+            continue
+        lip = faces[0] - faces[1]
+        if lip < least - FLANGE_PROBE_TOL:
+            problems.append(Problem(
+                f"the ring flange lip stands only {lip:.3f} mm past the band {label}, "
+                f"under RING_FLANGE_LIP_MIN {least:.2f}",
+                at=start,
+            ))
 
     flange = wheel_ring_model.led_ring_flange()
     if _volume(flange.intersect(pad)) > TOLERANCE:
@@ -1161,16 +1285,17 @@ def rotation_clearance(front, pad, insert):
 
 
 PRESSED_FLANGE_CLEAR_MIN = params.RING_LOBE_FIT
-"""Least gap a cap flange pressed through SWITCH_TRAVEL keeps to a lobe of the
-ring insert. It is the gap each lobe keeps to its own pocket, because both
-answer for the SLS tolerance on the insert."""
+"""Least gap a cap flange pressed through SWITCH_TRAVEL keeps to the dome ring
+of the ring insert. It is the gap the ring's flat top keeps to the cavity
+ceiling, because both answer for the print tolerance on the insert."""
 
-PRESSED_FLANGE_BEARINGS = 41
-"""Bearings each lobe's wedge is read on, edge to edge."""
+PRESSED_FLANGE_BEARING_STEP = math.radians(0.25)
+"""Largest bearing step at which each arc of the dome ring is read, end to
+end."""
 
 PRESSED_FLANGE_STEP = 0.01
-"""Spacing of the points each lobe section edge is read at. It bounds the
-error on the gap."""
+"""Spacing of the points each edge of the ring section is read at. It bounds
+the error on the gap."""
 
 
 def _flange_entry(ref, angle, far):
@@ -1215,13 +1340,13 @@ def _dense(section):
 
 def pressed_caps_clear_lobes(caps, insert):
     """(problems, line): every cap, pressed through SWITCH_TRAVEL, keeps
-    PRESSED_FLANGE_CLEAR_MIN off every lobe of the ring insert.
+    PRESSED_FLANGE_CLEAR_MIN off every arc of the ring insert's dome ring.
 
-    The arithmetic reads each lobe's own section on each bearing of its wedge.
-    The pressed flange there is everything past the ray's entry into the flange
+    The arithmetic reads the ring section on each bearing of each arc. The
+    pressed flange there is everything past the ray's entry into the flange
     outline, from CAP_BOTTOM less SWITCH_TRAVEL up through CAP_FLANGE_T. The gap
-    is the least distance from the lobe section to that region. Then each cap
-    that the arithmetic found over a lobe is moved down SWITCH_TRAVEL and
+    is the least distance from the ring section to that region. Then each cap
+    that the arithmetic found over an arc is moved down SWITCH_TRAVEL and
     intersected with the built insert, which must share no volume with it.
     """
     wx, wy = board.wheel_center()
@@ -1230,43 +1355,45 @@ def pressed_caps_clear_lobes(caps, insert):
     worst = (math.inf, None, None)
     near = set()
     problems = []
-    for lobe in case.led_ring_lobe_refs():
-        angle = case.led_ring_lobe_bearing(lobe)
-        half = case.led_ring_lobe_half(lobe)
-        points = _dense(wheel_ring_model._lobe_section(lobe))
-        far = case.led_ring_lobe_outer_r(lobe) + 2.0
+    points = _dense(wheel_ring_model._lobe_section())
+    far = case.led_ring_lobe_outer_r() + 2.0
+    for span in wheel_ring_model.led_ring_lobe_spans():
+        start, end, _ = span
+        name = f"{_span_label(span)} arc"
+        steps = max(1, math.ceil((end - start) / PRESSED_FLANGE_BEARING_STEP))
         for cap in case.cap_refs():
-            least = math.inf
-            for i in range(PRESSED_FLANGE_BEARINGS):
-                a = angle - half + 2 * half * i / (PRESSED_FLANGE_BEARINGS - 1)
+            least, where = math.inf, None
+            for i in range(steps + 1):
+                a = start + (end - start) * i / steps
                 entry = _flange_entry(cap, a, far)
                 if entry is None:
                     continue
                 for r, z in points:
                     dr = max(entry - r, 0.0)
                     dz = max(low - z, z - high, 0.0)
-                    least = min(least, math.hypot(dr, dz))
+                    if math.hypot(dr, dz) < least:
+                        least, where = math.hypot(dr, dz), a
             if least == math.inf:
                 continue
             near.add(cap)
             if least < worst[0]:
-                worst = (least, cap, lobe)
+                worst = (least, cap, name)
             if least < PRESSED_FLANGE_CLEAR_MIN:
                 problems.append(Problem(
                     f"{cap}'s flange, fully pressed, comes {least:.2f} from the "
-                    f"{lobe} lobe, under {PRESSED_FLANGE_CLEAR_MIN:.2f}",
-                    at=(wx + far * math.cos(angle), wy + far * math.sin(angle), low),
+                    f"{name}, under {PRESSED_FLANGE_CLEAR_MIN:.2f}",
+                    at=(wx + far * math.cos(where), wy + far * math.sin(where), low),
                 ))
     for cap in sorted(near):
         shared = _volume(insert.intersect(Pos(0, 0, -params.SWITCH_TRAVEL) * caps[cap]))
         if shared > TOLERANCE:
             problems.append(f"{cap}, fully pressed, shares {shared:.2f} mm3 with the ring insert")
     if worst[1] is None:
-        return problems, "no cap flange stands over a lobe of the ring insert"
+        return problems, "no cap flange stands over the ring insert's dome ring"
     return problems, (
         f"a fully pressed cap flange keeps {worst[0]:.2f} off the ring insert's "
-        f"lobes, at {worst[1]} over {worst[2]}, against "
-        f"{PRESSED_FLANGE_CLEAR_MIN:.2f}, and the built caps over a lobe "
+        f"dome ring, at {worst[1]} over the {worst[2]}, against "
+        f"{PRESSED_FLANGE_CLEAR_MIN:.2f}, and the built caps over the ring "
         f"({', '.join(sorted(near))}) share no volume with the built insert"
     )
 

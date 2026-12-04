@@ -23,6 +23,7 @@ import cache
 import params
 from model.features import write_features
 
+from . import verdicts
 from .common import Problem
 
 PARTS = (
@@ -77,11 +78,6 @@ AREA_SLACK = 1.0
 # own geometry. Read the wall column to tell a thin sheet from an edge.
 FRONT, BACK, INSERT, ONE_PIECE, ONE_PIECE_BACK = PARTS
 
-KNOCKOUT = (
-    "Qwiic breakaway cover. QWIIC_KNOCKOUT_T carries the panel over the PA12 "
-    "minimum, but each bridge is only QWIIC_KNOCKOUT_TAB_W wide, and widening "
-    "it is what stops the cover breaking out at all"
-)
 BORE = (
     "the taper under RING_BORE_ROUND. Next to the bore, rays up from the "
     "underside read the plumb bore wall the round leaves, 0.62 at its least on "
@@ -114,8 +110,12 @@ ACCEPTED = {
         KNIFE + ", on the recess rim chamfer near a side wall, where the face is "
         "only about 0.1 deep. Which side wall the rays catch moves with the mesh"
     ),
-    (BACK, "qwiic_knockout_tab.+y"): (0.80, 0.3, KNOCKOUT),
-    (BACK, "qwiic_knockout_tab.-y"): (0.80, 1.3, KNOCKOUT),
+    (FRONT, "emitter_bore"): (
+        None, 0.4,
+        "a 79 degree corner and not a sheet. SKIRT_BOTTOM crosses the D1 bore 0.3 "
+        "under its axis, so the bore wall meets the skirt bottom just under "
+        "CORNER_ANGLE. Which samples land on it moves with the mesh"
+    ),
     (BACK, "qwiic_slot"): (None, 0.3, "taper at the Qwiic slot edge"),
     (BACK, "ir_window_opening"): (None, 0.3, "taper at the IR window opening edge"),
     (BACK, "emitter_bore"): (None, 0.4, KNIFE + ", at the emitter bore edge"),
@@ -125,10 +125,10 @@ ACCEPTED = {
     (BACK, "side_catch_detents.-x"): (None, 0.3, KNIFE + ", at an edge of the detent"),
     (INSERT, "ring_insert"): (
         None, 2.4,
-        KNIFE + ", at the outer rim of a dome, where a lobe's outer face meets "
+        KNIFE + ", at the outer rim of a dome, where an arc's outer face meets"
         "its rim land. The insert used to read 0.88 over 19.0 here, a real "
-        "sheet between each dome and the 45 degree flare over it, and "
-        "RING_LOBE_STRAIGHT is what took it out. It also covers " + BORE
+        "sheet between each dome and the step down from the flange over it, "
+        "and RING_LOBE_STRAIGHT is what took it out. It also covers " + BORE
     ),
 }
 
@@ -429,7 +429,9 @@ def fab_walls(front, back, insert, one_piece, one_piece_back):
             cache.export_stl_cached(shape, tmp / name)
             mesh = trimesh.load(str(tmp / name), force="mesh")
             stem = Path(name).stem
-            points, dist, angle = _measure(mesh)
+            points, dist, angle = verdicts.measured(
+                _measure, cache.file_identity(tmp / name), mesh
+            )
             share = mesh.area / len(points)
             missed = ~np.isfinite(dist)
             corner = _corner(angle)

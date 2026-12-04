@@ -402,7 +402,9 @@ def _pad_skirt_depth(s):
 @_check("keypad")
 def _pad_clears_board(s):
     problems, line = pad_clears_board(s.pad)
-    more, fdm_line = pad_clears_board(s.pad_tpu)
+    more, fdm_line = pad_clears_board(
+        s.pad_tpu, web_bottom=case.PAD_WEB_TOP - params.TPU_PAD_WEB_T
+    )
     problems.extend(f"TPU pad: {problem}" for problem in more)
     return _report(problems, f"moulded: {line}. TPU: {fdm_line}")
 
@@ -434,10 +436,15 @@ def _pad_isolation_grooves(s):
 @_check("keypad")
 def _tpu_pad_plain_web(s):
     problems = plain_web_problems(s.pad, "moulded pad")
-    problems.extend(plain_web_problems(s.pad_tpu, "TPU pad"))
+    problems.extend(plain_web_problems(
+        s.pad_tpu,
+        "TPU pad",
+        case.PAD_WEB_TOP - params.TPU_PAD_WEB_T,
+    ))
     return _report(
         problems,
-        "the moulded pad and the one-piece TPU pad have a plain web with square edges: "
+        f"the moulded pad has a {params.PAD_WEB_T:.2f} mm web and the TPU pad has a "
+        f"{params.TPU_PAD_WEB_T:.2f} mm web with square edges: "
         "no grooves along the grid lines and no chamfer on the outer top edge",
     )
 
@@ -491,7 +498,7 @@ def _pad_clears_wheel(s):
     return _report(
         pad_clears_wheel(s.pad),
         f"both pad lobes stay out of the wheel's keep-outs, which include the "
-        f"ring insert's lobes, and so does the V2 top lobe",
+        f"arcs of the ring insert's dome ring, and so does the V2 top lobe",
     )
 
 
@@ -543,12 +550,13 @@ def _tpu_keytops_are_attached(s):
 def _blank_tpu_pads(s):
     v2_twin = case.button_pad(fdm=True, skirt=True, grooves=False, v2=True)
     problems, lines = blank_tpu_pads([
-        ("TPU pad", s.pad_tpu_blank, s.pad_tpu, []),
+        ("TPU pad", s.pad_tpu_blank, s.pad_tpu, [], params.TPU_LEGEND_DEPTH),
         (
             "V2 TPU pad",
             s.pad_tpu_v2_blank,
             v2_twin,
             [("V2 lobe", case.legacy_top_pad(skirt=True, legend=False))],
+            params.LEGEND_DEPTH,
         ),
     ])
     return _report(
@@ -779,8 +787,8 @@ def _seam_shadow_line(s):
 def _light_path(s):
     return _report(
         light_path(s.shells, s.pad, s.ring_insert),
-        "every LED has an open pad below it, open channel above it and solid "
-        "insert over that, with no shell roof left in between",
+        "every LED has an open pad and open air over it, solid insert over its "
+        "dome and through the band, with no shell roof left in between",
     )
 
 
@@ -807,16 +815,24 @@ def _led_ring(s):
 
 @_check("wheel_ring")
 def _led_ring_fit(s):
-    problems, gap = led_ring_fit(s.front, s.ring_insert)
-    return _report(problems, f"front shell clears the ring insert by {gap:.3f} mm")
+    problems, gap, roof = led_ring_fit(s.front, s.ring_insert)
+    return _report(
+        problems,
+        f"front shell clears the ring insert by {gap:.3f} mm at the band, the "
+        f"flange and the flat top along each arc of the dome ring, and keeps "
+        f"{roof:.3f} mm over the "
+        f"flange relief against FAB_MIN_WALL "
+        f"{params.FAB_MIN_WALL[params.FAB_PROCESS]:.2f}",
+    )
 
 
 @_check("wheel_ring")
 def _led_ring_flange_fit(s):
     return _report(
         led_ring_flange_fit(s.front, s.ring_insert, s.pad, s.caps),
-        f"ring flange blocks PCB sightlines and keeps "
-        f"{params.PCBWAY_ASSEMBLY_CLEARANCE:.2f} mm assembly clearance",
+        f"ring flange blocks PCB sightlines, keeps "
+        f"{params.PCBWAY_ASSEMBLY_CLEARANCE:.2f} mm assembly clearance, and its lip "
+        f"stands at least {params.RING_FLANGE_LIP_MIN:.2f} mm past the band",
     )
 
 
@@ -1414,8 +1430,9 @@ def _window_installation(s):
     return _report(
         window_installation(s.back, s.window),
         f"IR pane and flange clear their openings by {params.PCBWAY_ASSEMBLY_CLEARANCE:.2f}, "
-        "the pane is flush at the sightline, and the insert "
-        f"retains on {case.ir_window_retention():.2f} of flanged adhesive land",
+        "the pane is flush at the sightline, the insert "
+        f"retains on {case.ir_window_retention():.2f} of flanged adhesive land, and "
+        f"the flange wall reads at least {params.IR_WINDOW_FLANGE_MIN:.2f} normal to its faces",
     )
 
 
@@ -1521,6 +1538,12 @@ def _selection(argv):
         action="store_true",
         help="run every pass again rather than replaying stored verdicts, "
         "keeping the solids warm",
+    )
+    parser.add_argument(
+        "--plan",
+        action="store_true",
+        help="list the passes that this run would run and those it would "
+        "replay, then stop without a build",
     )
     args = parser.parse_args(argv)
     if args.jobs < 1:
@@ -1685,6 +1708,8 @@ _CACHED_SOLIDS = {
     "back": lambda: [functools.partial(case.back_shell)],
     "back_one_piece": lambda: [functools.partial(case.back_shell, one_piece=True)],
     "front_one_piece": lambda: [functools.partial(case.front_shell, one_piece=True)],
+    "front_blank": lambda: [functools.partial(case.front_blank)],
+    "front_blank_fdm": lambda: [functools.partial(case.front_blank, fdm=True)],
     "led_ring_insert": lambda: [functools.partial(case.led_ring_insert)],
     "led_ring_insert_footless": lambda: [
         functools.partial(case.led_ring_insert, feet=False, flange=False)
@@ -1764,7 +1789,7 @@ def _cold_calls(name):
     ]
 
 
-def _prewarm(features):
+def _prewarm(features, jobs):
     """Build whatever this selection needs and does not have, once, here.
 
     Each worker builds its own solids and every one of those goes through the
@@ -1781,8 +1806,8 @@ def _prewarm(features):
     more than the fan-out could ever save. That is what _FEATURE_SOLIDS is for.
 
     A fully warm selection returns having built nothing and said nothing, which
-    is the common case and must stay free: this runs in the parent, serially,
-    so anything it does is time the pool is not running.
+    is the common case and must stay free: this runs before the pool of
+    passes starts, so anything it does is time that pool is not running.
     """
     wanted = dict.fromkeys(
         name for feature in features for name in _FEATURE_SOLIDS.get(feature, ())
@@ -1791,13 +1816,54 @@ def _prewarm(features):
     if not cold:
         return
     print(f"prewarming {', '.join(cold)} before fanning out", flush=True)
-    for name in cold:
-        # Retested rather than reusing the list above, because one build can
-        # write another name's blob on the way past: front_shell cuts the
-        # keypad recess, so building the front leaves the recess warm and the
-        # second entry with nothing left to do.
-        for call in _cold_calls(name):
-            call()
+    # Two waves, each across the pool. A front is front_blank() and then the
+    # cuts round the wheel, so the blanks go in the first wave with every solid
+    # that is not a front. The fronts go in the second wave, and each one loads
+    # its blank. In one wave, each front would build the same blank again.
+    blanks = [
+        blank
+        for blank, fronts in _BLANKS.items()
+        if any(front in cold for front in fronts)
+    ]
+    late = [name for name in cold if name in _AFTER_BLANKS]
+    first = blanks + [name for name in cold if name not in _AFTER_BLANKS]
+    for wave in (first, late):
+        wave = [name for name in wave if _cold_calls(name)]
+        if len(wave) < 2 or jobs < 2:
+            for name in wave:
+                _prewarm_one(name)
+            continue
+        with ProcessPoolExecutor(
+            max_workers=min(jobs, len(wave)),
+            initializer=_prewarm_initializer,
+            mp_context=multiprocessing.get_context("spawn"),
+        ) as executor:
+            list(executor.map(_prewarm_one, wave))
+
+
+_BLANKS = {
+    "front_blank": ("front", "front_one_piece"),
+    "front_blank_fdm": ("front_fdm",),
+}
+"""Each cached blank, and the fronts that front_shell() cuts from it."""
+
+_AFTER_BLANKS = (
+    "front", "front_one_piece", "front_fdm", "keypad_recess", "keypad_outline_groove",
+)
+"""The names that wait for the blanks. The two keypad cuts are here because
+a blank builds them on its way, so the second wave finds them on disk."""
+
+
+def _prewarm_initializer():
+    os.environ["CASE_CACHE_PARALLEL"] = "1"
+
+
+def _prewarm_one(name):
+    """Build what one _CACHED_SOLIDS name still lacks. A task is a name, because
+    a name crosses a spawn and a partial of a wrapped builder may not."""
+    # Retested, because one build can write the blob of another name.
+    for call in _cold_calls(name):
+        call()
 
 
 def _cost(record):
@@ -1943,6 +2009,25 @@ def main(argv=None):
             by_index[index] = stored
     print(verdicts.provenance(len(by_index), total))
     pending = [index for index in selected_indices if index not in by_index]
+    if args.plan:
+        for feature in selected_features:
+            names = [
+                CHECKS[index][1].__name__.lstrip("_")
+                for index in pending
+                if CHECKS[index][0] == feature
+            ]
+            count = sum(1 for f, _ in selected_checks if f == feature)
+            print(f"{feature}: {len(names)} of {count} to run"
+                  + (f": {', '.join(names)}" if names else ""))
+        cold = [
+            name
+            for name in dict.fromkeys(
+                n for i in pending for n in _FEATURE_SOLIDS.get(CHECKS[i][0], ())
+            )
+            if _cold_calls(name)
+        ]
+        print(f"solids to build: {', '.join(cold) or 'none'}")
+        sys.exit(0)
     if args.jobs == 1 or len(pending) < 2:
         solids = Solids()
         for index in selected_indices:
@@ -1961,7 +2046,7 @@ def main(argv=None):
         # Nothing to prewarm into when the cache is off: the workers would
         # rebuild regardless, so the parent's build would be pure added time.
         if cache.enabled():
-            _prewarm(pending_features)
+            _prewarm(pending_features, args.jobs)
         workers = min(args.jobs, len(pending))
         if not args.quiet:
             print(

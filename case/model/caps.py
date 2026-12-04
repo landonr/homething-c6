@@ -2,9 +2,10 @@
 itself, body through the face hole with a flange riding the counterbore
 behind it."""
 
+import functools
 import math
 
-from build123d import Pos, RectangleRounded, fillet, loft
+from build123d import Axis, Face, Pos, RectangleRounded, Shell, Solid, fillet, loft
 
 import board
 import cache
@@ -12,7 +13,14 @@ import params
 
 from .cap_marks import keytop_mark_faces, mark_cutters
 from .keypad import face_floor_at, face_floor_over, face_plan_margin, key_size
-from .shape import _cut, _fuse, _rounded_prism, _squircle_points, _squircle_prism
+from .shape import (
+    _cut,
+    _fuse,
+    _rounded_prism,
+    _squircle_points,
+    _squircle_prism,
+    _squircle_spline,
+)
 from .stack import CAP_BOTTOM, COUNTERBORE_TOP, MERGE, cap_top, front_face, stem_top
 
 
@@ -32,9 +40,10 @@ def _key_prism(x, y, size, z0, z1):
 
 
 def cap_outline(size, x=0.0, y=0.0):
-    """The keycap plan curve at one size, as points. What _key_prism() extrudes,
-    exposed so check.py can measure the fits between two of them around the
-    whole perimeter rather than trusting the axis figure they are stated at."""
+    """The keycap plan curve at one size, as the points that _key_prism()'s
+    spline passes through. Exposed so check.py can measure the fits between two
+    of them around the whole perimeter rather than trusting the axis figure
+    they are stated at."""
     half = size / 2
     return _squircle_points(
         x, y, half, half, params.KEY_SQUIRCLE_N, params.KEY_SQUIRCLE_POINTS
@@ -95,67 +104,103 @@ def _face_surface_z(px, py, fdm):
     return front_face(True) if fdm else face_floor_at(px, py)
 
 
-def cap_face_hole_lead_in(ref, fdm=False):
-    """The triangles of the lead-in cutter around this cap's face hole, as
-    [(wall, (a, b, c))] with each corner a case-frame point.
+LEAD_IN_FOOT = 0.25
+"""How far the lead-in cutter's slope wall runs on past the face hole's wall,
+down and in, as a fraction of its run from the hole edge to its outer ring.
 
-    The cutter is a triangular tube on three rings of KEY_SQUIRCLE_POINTS
-    points. Each point takes the face height at its own plan position. The low
-    ring is on the face hole outline, CAP_FACE_HOLE_CHAMFER times the tangent of
-    CAP_FACE_HOLE_CHAMFER_ANGLE below the face. The high ring is on the same
-    outline, MERGE above the face. The outer ring is the outline scaled out to
-    CAP_FACE_HOLE_CHAMFER wider a side on the axes, also MERGE above the face.
+The slope then crosses the hole's wall at an angle along the hole edge, and the
+cutter's bore wall stands inside the hole. A cutter wall that lay on the
+hole's own spline wall would leave slivers in the fuse."""
 
-    The "slope" wall joins the low ring to the outer ring, and it is the only
-    wall that cuts the face. The "bore" and "lid" walls close the tube. Each
-    quad splits on the diagonal from its first low point, because under a dish
-    its four corners are not coplanar.
 
-    front_shell() cuts all of these triangles, and counterbore_land_at() reads
-    the slope wall off the same ones, so the land arithmetic and the cut cannot
-    disagree.
+@functools.cache
+def _lead_in_rings(ref, fdm=False):
+    """The rings of the lead-in cutter round this cap's face hole, as point
+    lists in the case frame, keyed by name.
+
+    Each point takes the face height at its own plan position. "low" is on the
+    face hole outline, CAP_FACE_HOLE_CHAMFER times the tangent of
+    CAP_FACE_HOLE_CHAMFER_ANGLE below the face. "outer" is on the outline
+    scaled out to CAP_FACE_HOLE_CHAMFER wider a side on the axes, MERGE above
+    the face. "foot" carries the line from each outer point through its low
+    point on by LEAD_IN_FOOT, so it is the outline scaled in, inside the hole.
+    "top" is over "foot", MERGE above the face.
+
+    Every ring is the keycap curve's own points at one size, so each takes the
+    same spline parameters and its plan is that size's curve.
     """
     x, y = board.components()[ref][:2]
     size = cap_face_hole(ref)
     amount = params.CAP_FACE_HOLE_CHAMFER
     depth = amount * math.tan(math.radians(params.CAP_FACE_HOLE_CHAMFER_ANGLE))
-    inner_xy = cap_outline(size, x, y)
-    outer_xy = cap_outline(size + 2 * amount, x, y)
-    low = [(px, py, _face_surface_z(px, py, fdm) - depth) for px, py in inner_xy]
-    high = [(px, py, _face_surface_z(px, py, fdm) + MERGE) for px, py in inner_xy]
-    outer = [(px, py, _face_surface_z(px, py, fdm) + MERGE) for px, py in outer_xy]
+    low = [
+        (px, py, _face_surface_z(px, py, fdm) - depth)
+        for px, py in cap_outline(size, x, y)
+    ]
+    outer = [
+        (px, py, _face_surface_z(px, py, fdm) + MERGE)
+        for px, py in cap_outline(size + 2 * amount, x, y)
+    ]
+    foot = [
+        tuple(a + LEAD_IN_FOOT * (a - b) for a, b in zip(p, q))
+        for p, q in zip(low, outer)
+    ]
+    top = [(px, py, _face_surface_z(px, py, fdm) + MERGE) for px, py, _ in foot]
+    return {"low": low, "outer": outer, "foot": foot, "top": top}
 
-    triangles = []
-    count = len(inner_xy)
-    for i in range(count):
-        j = (i + 1) % count
-        for wall, (a, b, c, d) in (
-            ("bore", (low[i], low[j], high[j], high[i])),
-            ("lid", (high[i], high[j], outer[j], outer[i])),
-            ("slope", (low[i], low[j], outer[j], outer[i])),
-        ):
-            triangles.append((wall, (a, b, c)))
-            triangles.append((wall, (a, c, d)))
-    return triangles
+
+def _lead_in_ring(ref, name, fdm=False):
+    """One ring of _lead_in_rings() as its closed spline edge."""
+    return _squircle_spline(_lead_in_rings(ref, fdm)[name], params.KEY_SQUIRCLE_N)
+
+
+def cap_face_hole_lead_in(ref, fdm=False):
+    """The lead-in cutter round this cap's face hole, as one solid: a tube of
+    three ruled walls on the splines through _lead_in_rings().
+
+    The "slope" wall runs from "foot" to "outer" and passes through "low", and
+    it is the only wall that cuts the face. The "lid" wall joins "outer" to
+    "top" above the face, and the "bore" wall joins "top" to "foot" inside the
+    hole. Each ruled wall joins equal spline parameters on its two rings, and
+    every ring has the same parameters, so the slope runs radially from the key
+    centre and stays smooth all the way round.
+
+    front_shell() cuts this solid, and counterbore_land_at() reads the slope
+    wall off lead_in_slope(), the same ruled surface from "low" out, so the land
+    arithmetic and the cut cannot disagree.
+    """
+    foot = _lead_in_ring(ref, "foot", fdm)
+    top = _lead_in_ring(ref, "top", fdm)
+    outer = _lead_in_ring(ref, "outer", fdm)
+    return Solid(
+        Shell(
+            [
+                Face.make_surface_from_curves(foot, outer),
+                Face.make_surface_from_curves(outer, top),
+                Face.make_surface_from_curves(top, foot),
+            ]
+        )
+    )
+
+
+@functools.cache
+def lead_in_slope(ref, fdm=False):
+    """The lead-in's slope wall from the face hole edge out: the ruled surface
+    from "low" to "outer". The cutter's slope is this surface run on to
+    "foot", because "foot" lies on the same lines."""
+    return Face.make_surface_from_curves(
+        _lead_in_ring(ref, "low", fdm), _lead_in_ring(ref, "outer", fdm)
+    )
 
 
 def _lead_in_slope_z(ref, px, py, fdm=False):
-    """The z of the lead-in's slope wall over (px, py), interpolated on the
-    triangle of cap_face_hole_lead_in() that holds the point in plan. None where
-    no slope triangle is over the point, which is inside the face hole or
-    outside the lead-in."""
-    for wall, (a, b, c) in cap_face_hole_lead_in(ref, fdm):
-        if wall != "slope":
-            continue
-        det = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
-        if abs(det) < 1e-12:
-            continue
-        wa = ((b[1] - c[1]) * (px - c[0]) + (c[0] - b[0]) * (py - c[1])) / det
-        wb = ((c[1] - a[1]) * (px - c[0]) + (a[0] - c[0]) * (py - c[1])) / det
-        wc = 1.0 - wa - wb
-        if min(wa, wb, wc) >= -1e-9:
-            return wa * a[2] + wb * b[2] + wc * c[2]
-    return None
+    """The z of the lead-in's slope wall over (px, py), on lead_in_slope().
+    None where the wall is not over the point, which is inside the face hole
+    or outside the lead-in."""
+    hits = lead_in_slope(ref, fdm).find_intersection_points(
+        Axis((px, py, 0), (0, 0, 1))
+    )
+    return hits[0][0].Z if hits else None
 
 
 LAND_SIDES = (("+x", 1, 0), ("-x", -1, 0), ("+y", 0, 1), ("-y", 0, -1))
@@ -180,7 +225,8 @@ def counterbore_land_sites(ref):
 def counterbore_land_at(ref, px, py, fdm=False):
     """Land at one plan point over this cap's counterbore: the built top surface
     there less COUNTERBORE_TOP. The top is the lower of the outer face and the
-    face-hole lead-in's slope wall, where that wall reaches the point."""
+    face-hole lead-in's slope wall, lead_in_slope(), where that wall reaches the
+    point."""
     top = _face_surface_z(px, py, fdm)
     slope = _lead_in_slope_z(ref, px, py, fdm)
     if slope is not None:
@@ -200,7 +246,7 @@ def counterbore_land(ref, fdm=False):
 
     The second is counterbore_land_at() on the land ring's mid-line, at the
     four counterbore_land_sites(). That reading counts the face-hole lead-in, on
-    the triangles that front_shell() cuts. The lead-in cuts deepest at the hole
+    the slope wall that front_shell() cuts. The lead-in cuts deepest at the hole
     edge, so a lead-in that reaches the mid-line shows here first.
 
     `fdm` reads the FDM front, whose face is flat at FDM_FACE and carries the

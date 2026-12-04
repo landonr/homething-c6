@@ -243,17 +243,20 @@ def _support_gaps(runs, obstacles, prefix="support_gap", src="support.support_ob
 
 
 def _lobe_params():
-    """The parameters that move a ring lobe's box, on the insert and on the
-    one-piece front."""
+    """The parameters that move the box of an arc of the dome ring, on the
+    insert and on the one-piece front."""
     return sorted(set(
         _reads("wheel_ring._lobe_section")
         + _reads("wheel_ring.led_ring_lobe_lid")
-        + _reads("wheel_ring.led_ring_lobe_flare")
+        + _reads("wheel_ring._lobe_round")
+        + _reads("wheel_ring.led_ring_lobe_flat")
+        + _reads("wheel_ring.led_ring_lobe_outer_r")
+        + _reads("wheel_ring.led_ring_flange_outer_r")
         + _reads("wheel_ring.led_ring_insert_outer_r")
         + _reads("wheel_ring.led_ring_lobe_rim_r")
         + _reads("wheel_ring.led_ring_lobe_blend_r")
-        + _reads("wheel_ring.led_ring_lobe_half")
-        + _reads("wheel_ring.led_ring_lobe_land_z")
+        + _reads("wheel_ring._lobe_half")
+        + _reads("wheel_ring._lobe_gap_clear")
     ))
 
 
@@ -339,11 +342,11 @@ def _front(runs, obstacles, ledges, ledge_obstacles, fdm=False, one_piece=False)
         )),
     )
     out += _support_gaps(runs, obstacles)
-    lobe_refs = wheel_ring.led_ring_lobe_refs()
+    lobe_names = ["-".join(refs) for _, _, refs in wheel_ring.led_ring_lobe_spans()]
     if one_piece:
         out += [
             _entry(
-                f"ring_lobe_fill.{ref}",
+                f"ring_lobe_fill.{name}",
                 "wheel_ring.led_ring_lobe_fills",
                 "add",
                 fill,
@@ -351,7 +354,7 @@ def _front(runs, obstacles, ledges, ledge_obstacles, fdm=False, one_piece=False)
                     _reads("wheel_ring._lobe_fill_section") + _lobe_params()
                 )),
             )
-            for ref, fill in zip(lobe_refs, wheel_ring.led_ring_lobe_fills())
+            for name, fill in zip(lobe_names, wheel_ring.led_ring_lobe_fills())
         ]
     out.append(
         _entry(
@@ -387,9 +390,9 @@ def _front(runs, obstacles, ledges, ledge_obstacles, fdm=False, one_piece=False)
             wheel_ring.wheel_lip_relief(),
         ),
     ]
-    # The recessed front's cut is the ring bore and the six lobe pockets,
-    # so the lobes' own helpers move its box. The FDM front's is the old
-    # channel, revolved, and nothing of the lobes reaches it.
+    # The recessed front's cut is the ring bore alone. The flange relief is
+    # its own entry, and no lobe reaches the shell. The FDM front's is the
+    # old channel, revolved.
     if not one_piece:
         out.append(
             _entry(
@@ -400,10 +403,6 @@ def _front(runs, obstacles, ledges, ledge_obstacles, fdm=False, one_piece=False)
                 None if fdm else sorted(set(
                     _reads("wheel_ring.led_ring_channel")
                     + _reads("wheel_ring.led_ring_face_r")
-                    + _reads("wheel_ring._lobe_pocket_section")
-                    + _reads("wheel_ring.led_ring_lobe_pocket_half")
-                    + _reads("wheel_ring.led_ring_lobe_flare")
-                    + _reads("wheel_ring.led_ring_lobe_land_z")
                 )),
             )
         )
@@ -472,9 +471,9 @@ def _front(runs, obstacles, ledges, ledge_obstacles, fdm=False, one_piece=False)
     ]
     if one_piece:
         out += [
-            _entry(f"ring_lobe.{ref}", "wheel_ring.led_ring_lobes", "add", lobe,
+            _entry(f"ring_lobe.{name}", "wheel_ring.led_ring_lobes", "add", lobe,
                    _lobe_params())
-            for ref, lobe in zip(lobe_refs, wheel_ring.led_ring_lobes())
+            for name, lobe in zip(lobe_names, wheel_ring.led_ring_lobes())
         ]
     elif not fdm:
         out.append(_entry(
@@ -483,7 +482,7 @@ def _front(runs, obstacles, ledges, ledge_obstacles, fdm=False, one_piece=False)
             "cut",
             wheel_ring.led_ring_flange_relief(),
             ["RING_FLANGE_OVERLAP", "RING_FLANGE_T", "RING_FLANGE_DROP",
-             "PCBWAY_ASSEMBLY_CLEARANCE"],
+             "PCBWAY_ASSEMBLY_CLEARANCE", "FAB_MIN_WALL", "RING_SKIRT_NOTCH_MARGIN"],
         ))
     return out
 
@@ -570,15 +569,17 @@ def _back(runs, obstacles, one_piece=False):
     return out
 
 
-def _pad(fdm=False, skirt=None, grooves=True):
+def _pad(fdm=False, skirt=None, grooves=True, web_bottom=PAD_WEB_BOTTOM):
     """The button pad, one group per lobe."""
     out = []
     for lobe in keypad.pad_lobes():
-        out += _pad_lobe(*lobe, fdm=fdm, skirt=skirt, grooves=grooves)
+        out += _pad_lobe(
+            *lobe, fdm=fdm, skirt=skirt, grooves=grooves, web_bottom=web_bottom
+        )
     return out
 
 
-def _pad_lobe(name, x0, y0, x1, y1, plunger_extension=params.PLUNGER_SWITCH_EXTENSION, fdm=False, skirt=None, grooves=True, v2=False):
+def _pad_lobe(name, x0, y0, x1, y1, plunger_extension=params.PLUNGER_SWITCH_EXTENSION, fdm=False, skirt=None, grooves=True, v2=False, web_bottom=PAD_WEB_BOTTOM):
     """One pad lobe: its web, its stems and plungers, and its cuts. `v2` uses
     the V2 top pad's own outline."""
     placements = board.components()
@@ -591,7 +592,8 @@ def _pad_lobe(name, x0, y0, x1, y1, plunger_extension=params.PLUNGER_SWITCH_EXTE
             f"lobe.{name}",
             "keypad.pad_lobe_face",
             "add",
-            _slab(keypad.pad_lobe_face(name, v2), PAD_WEB_BOTTOM, PAD_WEB_TOP),
+            _slab(keypad.pad_lobe_face(name, v2), web_bottom, PAD_WEB_TOP),
+            ["TPU_PAD_WEB_T"] if web_bottom != PAD_WEB_BOTTOM else None,
         )
     ]
     skirt = not fdm if skirt is None else skirt
@@ -627,15 +629,20 @@ def _pad_lobe(name, x0, y0, x1, y1, plunger_extension=params.PLUNGER_SWITCH_EXTE
     return out
 
 
-def _keytops(refs):
+def _keytops(refs, legend_depth=None):
     """The printed FDM keytops over these switches."""
     return [
         _entry(
             f"keytop.{ref}",
             "keypad.fdm_keycap",
             "add",
-            keypad.fdm_keycap(ref),
-            ["FDM_CAP_GUIDE_CLEARANCE", "KEY_SQUIRCLE_N", "LEGEND_DEPTH", "LEGEND_STROKE_W"],
+            keypad.fdm_keycap(ref, legend_depth=legend_depth),
+            [
+                "FDM_CAP_GUIDE_CLEARANCE",
+                "KEY_SQUIRCLE_N",
+                "LEGEND_DEPTH" if legend_depth is None else "TPU_LEGEND_DEPTH",
+                "LEGEND_STROKE_W",
+            ],
         )
         for ref in refs
     ]
@@ -648,7 +655,10 @@ def _fdm_pad():
 
 def _tpu_pad():
     """The one-piece TPU pad: the FDM pad with the moulded skirt, no grooves."""
-    return _pad(fdm=True, skirt=True, grooves=False) + _keytops(board.refs("SW"))
+    web_bottom = PAD_WEB_TOP - params.TPU_PAD_WEB_T
+    return _pad(
+        fdm=True, skirt=True, grooves=False, web_bottom=web_bottom
+    ) + _keytops(board.refs("SW"), params.TPU_LEGEND_DEPTH)
 
 
 def _tpu_v2_pad():
@@ -739,9 +749,17 @@ def _ring_insert():
                 + _reads("wheel_ring.led_ring_insert_outer_r")
                 + _reads("wheel_ring.led_ring_bore_round")
                 + _reads("wheel_ring._lobe_section")
-                + _reads("wheel_ring.led_ring_lobe_flare")
+                + _reads("wheel_ring._lobe_round")
+                + _reads("wheel_ring.led_ring_lobe_flat")
+                + _reads("wheel_ring.led_ring_lobe_lid")
                 + _reads("wheel_ring.led_ring_lobe_rim_r")
-                + _reads("wheel_ring.led_ring_lobe_land_z")
+                + _reads("wheel_ring.led_ring_lobe_blend_r")
+                + _reads("wheel_ring.led_ring_lobe_rim_z")
+                + _reads("wheel_ring._dome_z")
+                + _reads("wheel_ring._dome_points")
+                + _reads("wheel_ring.led_ring_flange_z")
+                + _reads("wheel_ring._flange_contour_cut")
+                + _reads("wheel_ring._groove_fill")
             )),
         ),
         _entry(

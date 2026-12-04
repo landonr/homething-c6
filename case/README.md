@@ -77,6 +77,8 @@ uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
 ```
 
+In a git worktree, run `scripts/link-case-deps.sh` instead. It links the venv of the main checkout, copies the board exports, and copies the cache entries. Each worktree keeps its own `case/.cache`.
+
 ## Build and validate
 
 Run these commands from the repository root:
@@ -97,10 +99,24 @@ case/.venv/bin/python case/check.py --only support,shells
 
 Run the full check before you accept a case change. A scoped check does not validate the full model.
 
+After an edit, the full check does only the work that the edit needs. Each solid and each pass has a key that covers the code and the parameters that it can read. The check builds a solid again only if its key moved. It runs a pass again only if the key of the pass moved, and it replays the other verdicts from disk. The second line of the output gives the number of replayed passes.
+
+```bash
+case/.venv/bin/python case/check.py --plan     # list what the edit makes the run do, then stop
+case/.venv/bin/python case/check.py            # after an edit: only what the edit can change
+case/.venv/bin/python case/check.py --recheck  # before export: every pass again
+case/.venv/bin/python case/audit.py            # prove that no key is too narrow
+```
+
+The front shell is built in two steps. `front_blank()` is the shell before the cuts round the wheel, and `front_shell()` makes those cuts last. An edit to the ring insert or its bore keeps the cached blank.
+
+A stored verdict is never used with `--recheck` or with `CASE_NO_CACHE=1`.
+
 A run spreads its passes across `--jobs` processes, which defaults to 10. The
 suite is CPU-bound, so a serial run leaves a workstation idle. One pass,
-`assembly.parts_are_sound`, takes about 10 minutes on its own and sets the
-floor that no value gets under.
+`assembly.parts_are_sound`, sets the floor of a run that measures every part.
+It keeps the reading of each part, so a later run measures only the parts
+that changed.
 
 ```bash
 case/.venv/bin/python case/check.py --jobs 1   # serial
@@ -186,11 +202,11 @@ The one-piece front has no separate insert, so it cannot be Taurus. Print the wh
 
 The one-piece back has no separate IR window, so it cannot be an opaque resin either. Print the whole back in clear resin. Read [SLA one-piece back](#sla-one-piece-back).
 
-Install the insert from inside the shell before you install the board. The flange passes through the relief in the cavity wall. The six lobes sit over the LEDs and under the shell lands. The shell lands prevent the insert from passing outward through the face.
+Install the insert from inside the shell before you install the board. The flange passes through the relief in the cavity wall. The dome ring sits over the LEDs and under the shell lands. The shell lands prevent the insert from passing outward through the face.
 
 Bond the insert with the front shell face down. Centre the insert in the bore and hold it flush with the front face until the adhesive sets. Use the same adhesive as the IR window.
 
-The insert has six feet on its underside, one in each gap between the LEDs. Each is a sector of the band it hangs off. Outward, its face is an arc on the ring's outline, so no corner stands past the round outer face. Do not make the feet boxes, because the corners of a flat face break that line. Inward, each stops on `LIP_CLEAR_R`, which is the wheel's own rotating clearance rather than the band's inner edge. The band's underside steps down on the same radius, so each foot is flush with it. They are a limit and not a seat. At rest they touch nothing. If the bond fails, they land on the board and stop the part, so it cannot reach the ENC1 flange. Do not cut them back to make the insert sit lower.
+The insert has six feet on its underside, one in each gap between the LEDs. Each is a sector of the band it hangs off. Outward, its face is an arc on the ring's outline, so no corner stands past the round outer face. Do not make the feet boxes, because the corners of a flat face break that line. Inward, each stops on `LIP_CLEAR_R`, which is the wheel's own rotating clearance rather than the band's inner edge. The band's underside steps down on the same radius, so each foot is flush with it. They are a limit and not a seat. At rest they touch nothing. If the bond fails, they land on the board and stop the part, so it cannot reach the ENC1 flange. Do not cut them back to make the insert sit lower. The feet do not take the flange's dome contour, and the flange keeps its flat base over each foot. A foot cut to the contour would stop far above the board, so it could not catch the part. Three feet stand on an arc of the dome ring. The dome runs into each of them, and each still stops `RING_FOOT_GAP` over the board.
 
 `RING_BORE_ROUND` rounds the ring's inner edge, where the dish meets the wheel bore. The round drops the edge next to the knob, so the knob stands higher over the ring. It is softer than the 45 degree mouth of the FDM front. The one-piece front carries the same round.
 
@@ -210,11 +226,11 @@ The molded pad has a skirt on the outer edge of each lobe. The skirt is `PAD_SKI
 
 Each lobe is the convex hull of its own keycaps. Each keycap is drawn on the keycap superellipse, `KEY_SQUIRCLE_N`, at the half size `pad_reach()` gives. That is half the rigid cap's flange, plus `PAD_MARGIN`. So each lobe corner follows the curve of its corner cap. The flange is the widest part over the pad, so the pad also covers the fused keytops of the TPU and FDM pads.
 
-The board keeps its parts clear of this outline by `PAD_SKIRT_CLEARANCE`. If `PAD_MARGIN` grows, C1, R1 and the parts near the ring-lobe notches must move with it.
+The board keeps its parts clear of this outline by `PAD_SKIRT_CLEARANCE`. If `PAD_MARGIN` grows, C1, R1 and the parts near the dome ring notches must move with it.
 
 `PAD_SKIRT_DEPTH` sets how far the wall drops below the web. The wall stops `PAD_SKIRT_CLEARANCE` above the board, and `stack.py` fails if the depth takes it closer. The wall has a break over each board part still in its way. `PAD_SKIRT_CLEARANCE` sets the gap that decides which parts those are. The switch bodies count. The STEP has no switch model, so `switch_bodies()` adds a `SWITCH_BODY` box for each switch. On the current board, no part breaks the wall.
 
-The pad stays out of the keep-outs round the wheel, `pad_keepouts()`: the lip's rotating clearance, each LED plus `PAD_LED_CLEARANCE`, and each ring-insert lobe plus `PAD_SKIRT_CLEARANCE`. A skirt cannot pass over a lobe that keeps `RING_LOBE_WALL`. So `pad_lobe_face()` cuts a notch in a lobe where it reaches a keep-out, and rounds the notch mouth with `PAD_JOIN_RADIUS`. The D7 lobe takes the one notch under a key, so the SW6 flange overhangs that notch.
+The pad stays out of the keep-outs round the wheel, `pad_keepouts()`: the lip's rotating clearance, each LED plus `PAD_LED_CLEARANCE`, and each arc of the dome ring plus `PAD_SKIRT_CLEARANCE`, as a sector of the wheel. A skirt cannot pass over a ring that keeps `RING_LOBE_WALL`. So `pad_lobe_face()` cuts a notch in a lobe where it reaches a keep-out, and rounds the notch mouth with `PAD_JOIN_RADIUS`. The arc at D7 takes the one notch under a key, so the SW6 flange overhangs that notch.
 
 The lobes stop short of the side walls. So each lobe has a locating tab on each long side, at its mid-length, and each tab runs out to the `PAD_FIT` line. As a result, the pad cannot shift in x by more than `SOCKET_LEAD`, and the stems still find the cap lead-ins during blind assembly. `PAD_TAB_W` sets the tab length along the side, and `PAD_TAB_RADIUS` rounds its outer corners. On a pad with a skirt, a 45 degree chamfer under each tab runs down into the skirt, so the tab prints with no support. The FDM pad has no skirt, so its tabs are web only. Every pad variant has the tabs, the V2 top pads included.
 The molded pad and the one-piece TPU pad have a plain web without isolation grooves. Only the FDM pad has grooves.
@@ -276,7 +292,7 @@ PCBWay does not publish a minimum hole size or a minimum embossed or engraved de
 
 For this order, PCBWay requires at least 0.20 mm nominal clearance at free mating edges. Obtain PCBWay approval for any required exception at a latch, seat, or other intentional contact.
 
-`LED_RING_FACE_ROOF` is equal to the SLS minimum in the first table, so it keeps a margin over the SLA minimum. It sets the land of shell over each lobe pocket, which is the only shell the SLA front keeps over the LED ring. `RING_LAND_MIN` in `case/checks/wheel_ring.py` holds that land to a floor just under this value. `ROOF_LEFT_MIN` holds the FDM front's own channel roof.
+The only shell that the SLA front keeps over the LED ring is the wall over the ceiling of the flange relief. `led_ring_fit()` in `case/checks/wheel_ring.py` reads that wall on the built front and holds it to `FAB_MIN_WALL[FAB_PROCESS]`. `ROOF_LEFT_MIN` holds the FDM front's own channel roof.
 
 The `fab` pass of `check.py` measures the walls of each part that PCBWay prints: `c6remote-case-front.stl`, `c6remote-case-back.stl`, `c6remote-ring-insert.stl`, `c6remote-case-front-one-piece.stl`, and `c6remote-case-back-one-piece.stl`. It compares each wall with `FAB_MIN_WALL[FAB_PROCESS]`. For each feature under the minimum, it shows the thinnest wall and the thin area. The thin area is the surface area where the wall is thinner than the minimum. For each process, the pass also shows the total thin area under the minimum of that process.
 
@@ -306,7 +322,7 @@ The vendor tolerance is close to the size of these print fits, so a printed fit 
 - `KEY_CLEARANCE` round the SW1 and SW2 keytops in their holes
 - `WHEEL_OPENING_CLEARANCE` between the wheel and its bore
 - `SKIRT_FIT` in the lap joint between the shells
-- `RING_INSERT_FACE_FIT` at the ring bore and `RING_LOBE_FIT` at the lobe pockets
+- `RING_INSERT_FACE_FIT` at the ring bore and `RING_LOBE_FIT` over the flat top of the dome ring
 - `IR_WINDOW_PANE_CLEARANCE` at the aperture and `IR_WINDOW_FIT` at the flange rebate
 
 Check these fits on the first print.
@@ -329,29 +345,37 @@ The SLA front keeps no shell over the LED ring. The Taurus shell passes no light
 
 `led_ring_face_r()` is that circle. At the closest point, the circle stands `RING_LIFT_CLEAR` inside the cavity wall. The insert has a radial gap of `RING_INSERT_FACE_FIT` to the bore, so it has additional clearance from the wall during insertion.
 
-The flange extends 0.30 mm beyond the bore all around the insert. This overlap blocks the direct view of the PCB through the seam. The relief gives the flange 0.20 mm clearance at its top and outer edge.
+The flange extends `RING_FLANGE_OVERLAP` beyond the bore all around the insert. This overlap blocks the direct view of the PCB through the seam. The relief gives the flange `PCBWAY_ASSEMBLY_CLEARANCE` at its top and outer edge. The flange stands under the relief ceiling, so it also holds the insert in.
 
-The ring stops short of the LEDs, so each LED gets a lobe on the insert. A lobe is a dome over its LED, a wall outside the dome's rim, and a 45 degree flare back up into the shell. The flare carries that LED's light into the band. It also holds the insert in: the shell opens a pocket for each flare and keeps `LED_RING_FACE_ROOF` of land over it.
+The flange lip past the band must be at least `RING_FLANGE_LIP_MIN` wide. PCBWay asked for this width. The lip is wider than this minimum, because the dome roof sets `RING_FLANGE_OVERLAP`. The dome ring steps down from the flange at the flange rim, and that step stands over the dome. A narrower lip puts the step over a higher part of the dome, so the wall between them gets thinner. `led_ring_lobe_roof()` measures that wall, and `led_ring_lobes()` stops the build if it is under `RING_LOBE_WALL`.
 
-`RING_LOBE_FIT` sets the clearance perpendicular to the flare, pocket sides, and flat roof.
+The flange's underside takes the dome profile of the dome ring, revolved all round. Inside the radius where the dome crosses the flange base, `led_ring_dome_cross_r()`, the underside follows the dome up to `LIP_CLEAR_R`. Outside it, the base stays flat out to the flange rim. So the arcs and the flange read as one surface, and each arc is only the part that reaches out and down over its LEDs. Over each foot, the flange keeps its flat base.
 
-The rim of each dome sits `RING_LOBE_WRAP` under its LED's top face, so the dome wraps the package instead of covering it. `led_ring_lobe_rim_r()` solves for the rim radius that leaves `RING_LOBE_GAP` of air over the LED's outer corner.
+The band's outer face meets the flange top in a corner over the contour, and that corner sets the thinnest wall over it. A deeper `RING_FLANGE_DROP` or a thinner `RING_FLANGE_T` takes the corner nearer to the dome. Near the corner, `_dome_points()` takes the dome round it on an arc at `FAB_MIN_WALL[FAB_PROCESS]` plus `RING_FLANGE_WEB_MARGIN`. The arc is short and shallow, so the dome keeps its look. `led_ring_flange_web()` measures the wall on the built polyline, and the build stops if it is under `FAB_MIN_WALL[FAB_PROCESS]`. `_groove_fill()` closes the groove between the flange top and the band's step, so no thin floor stands over the contour there.
 
-`RING_LOBE_STRAIGHT` sets how straight each dome runs. The flare over the dome is a plane at 45 degrees, so the material between them is the vertical gap times the cosine of 45, not the vertical gap. A dome that meets the band's underside flat climbs hardest in the middle, which is where the flare sits over it, and the wall there came back under the minimum. A straighter dome spends that climb earlier. It costs reach, because the rim must still clear the LED's outer corner.
+The flange passes up through the front skirt during insertion. Beside the wheel, the relief cuts into the skirt for this path. The flange lip and the skirt wall behind the relief share one fixed width, so the lip leaves too little skirt. As a result, `led_ring_skirt_notches()` removes the skirt wherever the relief would leave less than `FAB_MIN_WALL`. The back's lap hides each notch, and each notch stops at `SHELL_SEAM`. A notch end keeps `RING_SKIRT_NOTCH_MARGIN` over that minimum. If the relief reaches a skirt lead-in, the notch takes the lead-in and ends `MERGE` past its support break. A relief cut through a lead-in leaves an edge that the fab pass reads as a taper.
 
-Each dome is open on its inner side. A wall there would have to stand between the LED and the ENC1 lip, and `LIP_CLEAR_R` leaves no room for one. The band itself sits over that half of the package and takes its light.
+The ring stops short of the LEDs, so a dome ring on the insert reaches out and down over them. Its section is a dome over the LEDs, a wall outside the dome's rim, and a flat top. Inside the flange rim, the ring stands in the band and the flange, under the flange top, so the light goes from the dome into the band. Outside the flange rim, a round takes the top down to the flat top. The round has a radius of `RING_LOBE_FIT` and its centre is the bottom edge of the flange relief.
 
-The lobes are local to the six LEDs. A flare all the way round would reach past the cavity wall near the long sides, and the insert could not lift past it.
+The flat top stands `RING_LOBE_FIT` under the cavity ceiling. No part of the ring stands over the flange top, so the shell has no pocket over it.
 
-Each lobe has a 45 degree chamfer on its top outer corner, set by `RING_LOBE_SHOULDER`. The flange of SW6 stands over the D7 lobe, and without the chamfer a full press brings it onto that corner. The corner carries no retention. `led_ring_lobe_roof()` measures the dome wall to the chamfer, and `pressed_caps_clear_lobes()` in `case/checks/wheel_ring.py` measures the gap to a pressed flange.
+The rim of the dome sits `RING_LOBE_WRAP` under the LEDs' top face, so the dome wraps each package instead of covering it. `led_ring_lobe_rim_r()` solves for the rim radius that leaves `RING_LOBE_GAP` of air over the outer corner of the LED furthest from the axis.
 
-The FDM front keeps a channel of its own, because its face sits lower and its roof is thick enough to print. Its depth is `FDM_LED_RING_DEPTH_RATIO` of the depth `LED_RING_ROOF` leaves over the cavity ceiling, so `LED_RING_FACE_ROOF` does not change that front.
+`RING_LOBE_STRAIGHT` sets how straight the dome runs. A straighter dome climbs less under the step at the flange rim. It costs reach, because the rim must still clear the LED's outer corner.
+
+The dome is open on its inner side. A wall there would have to stand between the LED and the ENC1 lip, and `LIP_CLEAR_R` leaves no room for one. The band itself sits over that half of the package and takes its light.
+
+The dome ring is one revolved section, cut into arcs, so it has fewer faces and edges than one lobe for each LED. `led_ring_lobe_spans()` joins two neighbouring LEDs into one arc where the gap between them is clear. A gap is clear where the cavity wall stands `PCBWAY_ASSEMBLY_CLEARANCE` or more outside the ring, and no other part's courtyard stands in the annulus. A full ring would reach past the cavity wall near the long sides, and Q2 stands between D2 and D7. So the ring has three arcs with plain ends: D4 through D6 to D3, D2 alone, and D7 to D5. Each arc runs `RING_LOBE_SIDE` past the corners of its end LEDs.
+
+The dome ring has a 45 degree chamfer on its top outer corner, set by `RING_LOBE_SHOULDER`. The flange of SW6 stands over the arc at D7, and without the chamfer a full press brings it onto that corner. The corner carries no retention, because the flange holds the insert. `led_ring_lobe_roof()` measures the dome wall to the round, the flat top and the chamfer. `pressed_caps_clear_lobes()` in `case/checks/wheel_ring.py` measures the gap to a pressed flange.
+
+The FDM front keeps a channel of its own, because its face sits lower and its roof is thick enough to print. Its depth is `FDM_LED_RING_DEPTH_RATIO` of the depth `LED_RING_ROOF` leaves over the cavity ceiling.
 
 `wheel_lip_relief()` lifts the ceiling off the ENC1 lip. The lip is a static flange under the fixed bezel, wider than the wheel opening, so it can never pass up through the face. Without the relief the ceiling sat flat at `CAVITY_FRONT` over the lip. That gap pinned `PAD_WEB_T`, because `CAVITY_FRONT` is `PAD_WEB_TOP`, and through it the counterbore lands. The relief is an annular lift of `WHEEL_LIP_RELIEF` out to `led_ring_inner_r()`. `LED_RING_FOOT` is the plane it leaves, and the insert's underside steps up to that plane over the bore. As a result, the ring glows into the gap round the bezel.
 
 A chamfer, `RECESS_CHAMFER_W` wide, runs round the whole recess inside the rim, between the face and the dish. In each section across the rim, a round leaves the face `RECESS_CHAMFER_ROUND_OUT` outside the rim with the face's own slope and runs `RECESS_CHAMFER_ROUND_W` inside it. Its start outside the rim gives it room to turn gently, and the face is cut there. A second round, `RECESS_CHAMFER_INNER_ROUND_W` wide, meets the dish floor with the floor's own slope. If the two rounds leave room, the section is straight between them. The two rounds fill the chamfer, so the section is one S-curve from the face to the dish. The chamfer replaces the soft roll that the dish had, so `WHEEL_RIM_SOFT`, `KEYPAD_RIM_SOFT` and `KEYPAD_RIM_SOFT_2` are zero. The rim outline does not move.
 
-The floor does not rise across a neck. It runs flat from the key row nearest the wheel and then falls into the wheel basin. The plan outline of the neck does not change. The necks cross the LED ring north and south of the knob, where two of the lobes are, so the ring land check limits how deep they can go.
+The floor does not rise across a neck. It runs flat from the key row nearest the wheel and then falls into the wheel basin. The plan outline of the neck does not change. The necks cross the LED ring north and south of the knob, so the wall over the flange relief limits how deep they can go.
 
 Each dish depth is measured down from the face, so the dish rim keeps its designed outline. The face falls toward the side walls, so it lowers the dish floor under the outer edge of each outer-column key. In the key dishes, `KEYPAD_LIP_LIFT` gives part of that drop back, so the floor rises to a crest before the rim. The counterbore lands there are the thinnest. The counterbore lands limit how deep `KEYPAD_DISH_DEPTH` and `KEYPAD_DISH_DEPTH_2` can go.
 
@@ -391,15 +415,15 @@ On the SLA front, the rim runs where the face already turns down toward the side
 
 Use this front only for a clear or translucent print. The light of the LEDs reaches the face only through the material of the part, so an opaque print of it lights nothing. For a Taurus or other opaque shell, use `c6remote-case-front.stl` with `c6remote-ring-insert.stl`. In UTR-8100, ask for the translucent finish, for the reason in [Materials](#materials).
 
-On a clear print, the whole front glows, not only the ring. The light enters through the lobes and spreads through all of the shell.
+On a clear print, the whole front glows, not only the ring. The light enters through the dome ring and spreads through all of the shell.
 
 This front has a continuous surface across the separate insert's joint line:
 
 - The shell keeps its own material across the ring bore. The face over the ring is part of the dish.
 - The ring's inner edge takes the same `RING_BORE_ROUND` as the insert. A cut of the same arc makes it, so the two builds show the same edge.
-- Each lobe joins the shell without a pocket. `led_ring_lobe_fills()` closes the gap below the cavity ceiling and continues the `RING_LOBE_SHOULDER` chamfer up to the ceiling. This clears the path of the SW6 flange.
+- Each arc of the dome ring joins the shell without a pocket. `led_ring_lobe_fills()` closes the gap below the cavity ceiling and continues the `RING_LOBE_SHOULDER` chamfer up to the ceiling. This clears the path of the SW6 flange.
 
-The fills go in before the key cuts, so a counterbore over a lobe stays open. The six lobes go in after all the cuts, so no cut changes them, and their domes hang over the LEDs as on the insert.
+The fills go in before the key cuts, so a counterbore over the ring stays open. The arcs go in after all the cuts, so no cut changes them, and the dome hangs over the LEDs as on the insert.
 
 This front has no feet and needs no adhesive, because a fused ring cannot come loose.
 
@@ -682,6 +706,8 @@ The STL cache absorbs one known nondeterministic tessellation result in the back
 | `case.py` | Thin build and export entry point |
 | `check.py` | Thin validation entry point |
 | `cache.py` | Geometry and STL cache |
+| `deps.py` | The key of each builder and each pass, from the source |
+| `audit.py` | A run that proves the keys of `deps.py` |
 | `model/` | Case feature builders and export metadata |
 | `checks/` | Validation modules for built geometry |
 | `fonts/` | Vendored legend font and license |

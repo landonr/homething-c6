@@ -117,21 +117,18 @@ straight side walls the face's superellipse has this half width."""
 
 
 @functools.cache
-def _plan():
-    """(x0, x1, y0, y1, corners): the exterior plan profile, a rectangle with
-    four corner arcs. x0 and x1 are the side walls, y0 and y1 are the grip and
-    IR end walls. corners maps (right, ir) to the (x, y, r) of each arc.
+def _plan(over=_EXTERIOR_OVER):
+    """(x0, x1, y0, y1, corners): the plan profile `over` outside the board, the
+    exterior by default, a rectangle with four corner arcs. x0 and x1 are the
+    side walls, y0 and y1 are the grip and IR end walls. corners maps (right,
+    ir) to the (x, y, r) of each arc.
 
     Each arc keeps its own centre and radius, because the board corners differ
     by a few tenths of a micron. A profile of any other form stops here rather
     than giving a wrong face."""
     from build123d import GeomType, Kind
 
-    wire = (
-        board.board_profile()
-        .outer_wire()
-        .offset_2d(_EXTERIOR_OVER, kind=Kind.INTERSECTION)
-    )
+    wire = board.board_profile().outer_wire().offset_2d(over, kind=Kind.INTERSECTION)
     lines = [e for e in wire.edges() if e.geom_type == GeomType.LINE]
     arcs = [e for e in wire.edges() if e.geom_type == GeomType.CIRCLE]
     sides = sorted(
@@ -416,10 +413,22 @@ the keypad recess cut took twenty times as long. At 16 spans the exported STL
 sagged up to 0.06 below the face."""
 
 
-def _bspline_patches(poles, u_knots, v_knots):
-    """Faces that cover the cubic B-spline surface with these poles, poles[i][j]
-    at u_knots pole i and v_knots pole j, both knot vectors clamped. Each face
-    covers FACE_PATCH_SPANS knot spans in each direction.
+def _bspline_patches(
+    poles,
+    u_knots,
+    v_knots,
+    weights=None,
+    degrees=(3, 3),
+    spans=FACE_PATCH_SPANS,
+    u_breaks=None,
+    v_breaks=None,
+):
+    """Faces that cover the B-spline surface with these poles, poles[i][j] at
+    u_knots pole i and v_knots pole j, both knot vectors clamped. Cubic in both
+    directions unless degrees says otherwise, and rational when weights, of the
+    same shape as poles, are given. Each face covers `spans` knot spans in each
+    direction, or runs between two neighbouring knots of u_breaks and v_breaks
+    where the caller gives them.
 
     Each face is on its own segment of the surface. Faces on one shared
     surface would merge again in the clean() after each boolean.
@@ -431,7 +440,11 @@ def _bspline_patches(poles, u_knots, v_knots):
     from OCP.Geom import Geom_BSplineSurface
     from OCP.gp import gp_Pnt
     from OCP.TColgp import TColgp_Array2OfPnt
-    from OCP.TColStd import TColStd_Array1OfInteger, TColStd_Array1OfReal
+    from OCP.TColStd import (
+        TColStd_Array1OfInteger,
+        TColStd_Array1OfReal,
+        TColStd_Array2OfReal,
+    )
 
     def flat(values, kind):
         out = kind(1, len(values))
@@ -439,7 +452,7 @@ def _bspline_patches(poles, u_knots, v_knots):
             out.SetValue(i + 1, v)
         return out
 
-    def distinct(knots):
+    def distinct(knots, breaks):
         values, mults = [], []
         for k in knots:
             if values and k == values[-1]:
@@ -447,7 +460,8 @@ def _bspline_patches(poles, u_knots, v_knots):
             else:
                 values.append(float(k))
                 mults.append(1)
-        breaks = sorted(set(values[::FACE_PATCH_SPANS]) | {values[-1]})
+        if breaks is None:
+            breaks = sorted(set(values[::spans]) | {values[-1]})
         return (
             flat(values, TColStd_Array1OfReal),
             flat(mults, TColStd_Array1OfInteger),
@@ -458,11 +472,19 @@ def _bspline_patches(poles, u_knots, v_knots):
     for i, row in enumerate(poles):
         for j, p in enumerate(row):
             grid.SetValue(i + 1, j + 1, gp_Pnt(*p))
-    (uk, um, us), (vk, vm, vs) = distinct(u_knots), distinct(v_knots)
+    if weights is not None:
+        mass = TColStd_Array2OfReal(1, len(poles), 1, len(poles[0]))
+        for i, row in enumerate(weights):
+            for j, w in enumerate(row):
+                mass.SetValue(i + 1, j + 1, float(w))
+    (uk, um, us), (vk, vm, vs) = distinct(u_knots, u_breaks), distinct(v_knots, v_breaks)
     faces = []
     for u0, u1 in us:
         for v0, v1 in vs:
-            surface = Geom_BSplineSurface(grid, uk, vk, um, vm, 3, 3)
+            if weights is None:
+                surface = Geom_BSplineSurface(grid, uk, vk, um, vm, *degrees)
+            else:
+                surface = Geom_BSplineSurface(grid, mass, uk, vk, um, vm, *degrees)
             surface.Segment(u0, u1, v0, v1)
             faces.append(Face(BRepBuilderAPI_MakeFace(surface, 1e-7).Face()))
     return faces

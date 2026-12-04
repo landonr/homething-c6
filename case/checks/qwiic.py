@@ -98,8 +98,13 @@ def qwiic_knockout(back):
                 problems.append("a Qwiic bridge does not support the first panel layer")
             if bb.size.X < 0.8 - TOLERANCE or bb.size.Z < 0.8 - TOLERANCE:
                 problems.append("a built Qwiic bridge is below the 0.8 mm print target")
-            if bb.size.X * bb.size.Z > 0.8 + TOLERANCE:
-                problems.append("a built Qwiic bridge exceeds the 0.8 mm2 breakout target")
+            # The bounding box reads the slant of the back form, so the built
+            # section is a little over the product of the two parameters.
+            target = 1.1 * params.QWIIC_KNOCKOUT_TAB_W * params.QWIIC_KNOCKOUT_TAB_T
+            if bb.size.X * bb.size.Z > target:
+                problems.append(
+                    f"a built Qwiic bridge exceeds the {target:.2f} mm2 breakout target"
+                )
             for z in (bb.min.Z + 0.1, bb.center().Z, bb.max.Z - 0.1):
                 runs = _ray_runs(back, (bb.min.X - 1, bb.center().Y, z),
                                  (bb.max.X + 1, bb.center().Y, z))

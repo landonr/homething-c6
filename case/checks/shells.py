@@ -37,6 +37,7 @@ import math
 from collections import Counter
 
 import board
+import cache
 import params
 
 from build123d import Box, Compound, GeomType, Pos, Rot, Vertex
@@ -62,6 +63,7 @@ from model.support import front_support_cuts
 from model.usb import usb_slot
 from model.wheel_ring import led_ring_flange_outer_r, led_ring_flange_relief
 
+from . import verdicts
 from .common import (
     CROP_MARGIN,
     RUN_MIN,
@@ -1076,30 +1078,42 @@ def parts_are_sound(parts):
     """
     problems = []
     for name, shape in parts.items():
-        part = _stem(name)
-        if not shape.is_valid:
-            problems.append(Problem(f"{name} is not a valid solid", part=part))
-        if len(shape.solids()) < 1:
-            problems.append(Problem(f"{name} has no solid in it at all", part=part))
-        if shape.volume <= 0:
-            problems.append(Problem(
-                f"{name} has a volume of {shape.volume:.2f}", part=part
-            ))
-        try:
-            loose = _open_edges(shape)
-        except Exception as exc:
-            problems.append(Problem(
-                f"{name} will not mesh at all ({type(exc).__name__}): it cannot "
-                "be exported, whatever the solid behind it says",
-                part=part,
-            ))
-            continue
-        if loose:
-            problems.append(Problem(
-                f"{name} meshes to {loose} open or non-manifold edges: the "
-                "exported surface is torn, whatever the solid behind it says",
-                part=part,
-            ))
+        # One reading per part, kept under the part's own key, so an edit
+        # measures only the parts that it moved.
+        problems.extend(
+            verdicts.measured(_part_soundness, f"{name}\0{cache.identity(shape)}"
+                              if cache.identity(shape) else None, name, shape)
+        )
+    return problems
+
+
+def _part_soundness(name, shape):
+    """The problems of one part for parts_are_sound()."""
+    problems = []
+    part = _stem(name)
+    if not shape.is_valid:
+        problems.append(Problem(f"{name} is not a valid solid", part=part))
+    if len(shape.solids()) < 1:
+        problems.append(Problem(f"{name} has no solid in it at all", part=part))
+    if shape.volume <= 0:
+        problems.append(Problem(
+            f"{name} has a volume of {shape.volume:.2f}", part=part
+        ))
+    try:
+        loose = _open_edges(shape)
+    except Exception as exc:
+        problems.append(Problem(
+            f"{name} will not mesh at all ({type(exc).__name__}): it cannot "
+            "be exported, whatever the solid behind it says",
+            part=part,
+        ))
+        return problems
+    if loose:
+        problems.append(Problem(
+            f"{name} meshes to {loose} open or non-manifold edges: the "
+            "exported surface is torn, whatever the solid behind it says",
+            part=part,
+        ))
     return problems
 
 
@@ -1218,35 +1232,10 @@ def _merged(*run_lists):
     return out
 
 
-def one_piece_front(front, insert, one_piece):
-    """The one-piece front is one solid with one shell, and it holds every
-    point that the recessed front and the footless ring insert hold.
-
-    One shell is what proves that no closed void is left inside where the two
-    parts met. The containment is read along rays: on each ray, the runs of
-    the front and of the insert together must lie inside the runs of the
-    one-piece front. The insert's loft stands a few thousandths off the true
-    cuts, so a run that is not inside still passes if it is no longer than
-    ONE_PIECE_TOL, or if its middle is within ONE_PIECE_TOL of the one-piece
-    front's own surface. Returns the problems and the readings."""
-    problems = []
-    part = "case-front-one-piece"
-    solids = one_piece.solids()
-    shells = one_piece.shells()
-    if len(solids) != 1:
-        problems.append(Problem(
-            f"the one-piece front is {len(solids)} solids, not one", part=part
-        ))
-    if len(shells) != 1:
-        problems.append(Problem(
-            f"the one-piece front has {len(shells)} shells, not one: a second "
-            "shell is a void closed inside the part, where the insert met the "
-            "front",
-            part=part,
-        ))
-    if not one_piece.is_valid:
-        problems.append(Problem("the one-piece front is not a valid solid", part=part))
-
+def _one_piece_cover(front, insert, one_piece):
+    """The ray reading of one_piece_front(): (misses, unmeasured, rays, held,
+    worst). It reads the three shapes only, so verdicts.measured() can keep it
+    under their identities."""
     wx, wy = board.wheel_center()
     top = SHELL_FRONT + 1
     reach = ONE_PIECE_RING_R + CROP_MARGIN
@@ -1288,6 +1277,44 @@ def one_piece_front(front, insert, one_piece):
                 worst = max(worst, off)
             else:
                 misses.append((off, last - first, p))
+    return misses, unmeasured, rays, held, worst
+
+
+def one_piece_front(front, insert, one_piece):
+    """The one-piece front is one solid with one shell, and it holds every
+    point that the recessed front and the footless ring insert hold.
+
+    One shell is what proves that no closed void is left inside where the two
+    parts met. The containment is read along rays: on each ray, the runs of
+    the front and of the insert together must lie inside the runs of the
+    one-piece front. The insert's loft stands a few thousandths off the true
+    cuts, so a run that is not inside still passes if it is no longer than
+    ONE_PIECE_TOL, or if its middle is within ONE_PIECE_TOL of the one-piece
+    front's own surface. Returns the problems and the readings."""
+    problems = []
+    part = "case-front-one-piece"
+    solids = one_piece.solids()
+    shells = one_piece.shells()
+    if len(solids) != 1:
+        problems.append(Problem(
+            f"the one-piece front is {len(solids)} solids, not one", part=part
+        ))
+    if len(shells) != 1:
+        problems.append(Problem(
+            f"the one-piece front has {len(shells)} shells, not one: a second "
+            "shell is a void closed inside the part, where the insert met the "
+            "front",
+            part=part,
+        ))
+    if not one_piece.is_valid:
+        problems.append(Problem("the one-piece front is not a valid solid", part=part))
+
+    names = [cache.identity(shape) for shape in (front, insert, one_piece)]
+    misses, unmeasured, rays, held, worst = verdicts.measured(
+        _one_piece_cover,
+        "\0".join(names) if all(names) else None,
+        front, insert, one_piece,
+    )
     misses.sort(reverse=True)
     for off, run, p in misses[:ONE_PIECE_SHOWN]:
         problems.append(Problem(
@@ -1431,6 +1458,19 @@ def one_piece_back(back, window, one_piece):
     return problems, {"rays": rays, "filled": filled, "worst": worst}
 
 
+def _board_overlap(part):
+    """{index of a board solid: volume that `part` shares with it}, for each
+    board solid whose height range reaches the part."""
+    lo, hi = part.bounding_box().min.Z, part.bounding_box().max.Z
+    out = {}
+    for index, solid in enumerate(board.assembly_solids()):
+        box = solid.bounding_box()
+        if box.min.Z >= hi or box.max.Z <= lo:
+            continue
+        out[index] = _volume(part.intersect(solid))
+    return out
+
+
 def interference(parts):
     # One part at a time: Q3's model against the fused shells made the common
     # come back as a null shape, while each shell alone reads it cleanly.
@@ -1439,12 +1479,17 @@ def interference(parts):
     placements = [(ref, x, y) for ref, (x, y, _, _) in board.components().items()]
     placements.append(("ENC1", *board.wheel_center()))
 
+    # One reading per case part, kept under the part's own key, so an edit
+    # intersects the board only with the parts that it moved.
+    overlaps = [
+        verdicts.measured(_board_overlap, cache.identity(part), part) for part in parts
+    ]
     hits = []
-    for solid in board.assembly_solids():
+    for index, solid in enumerate(board.assembly_solids()):
         box = solid.bounding_box()
         if box.min.Z >= z_hi or box.max.Z <= z_lo:
             continue
-        volume = sum(_volume(p.intersect(solid)) for p in parts)
+        volume = sum(overlap.get(index, 0.0) for overlap in overlaps)
         if volume <= TOLERANCE:
             continue
         center = box.center()

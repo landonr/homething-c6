@@ -23,6 +23,7 @@ import cache
 import params
 from model.features import write_features
 
+from . import verdicts
 from .common import Problem
 
 PARTS = (
@@ -428,7 +429,9 @@ def fab_walls(front, back, insert, one_piece, one_piece_back):
             cache.export_stl_cached(shape, tmp / name)
             mesh = trimesh.load(str(tmp / name), force="mesh")
             stem = Path(name).stem
-            points, dist, angle = _measure(mesh)
+            points, dist, angle = verdicts.measured(
+                _measure, cache.file_identity(tmp / name), mesh
+            )
             share = mesh.area / len(points)
             missed = ~np.isfinite(dist)
             corner = _corner(angle)

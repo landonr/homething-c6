@@ -77,6 +77,8 @@ uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
 ```
 
+In a git worktree, run `scripts/link-case-deps.sh` instead. It links the venv of the main checkout, copies the board exports, and copies the cache entries. Each worktree keeps its own `case/.cache`.
+
 ## Build and validate
 
 Run these commands from the repository root:
@@ -97,10 +99,24 @@ case/.venv/bin/python case/check.py --only support,shells
 
 Run the full check before you accept a case change. A scoped check does not validate the full model.
 
+After an edit, the full check does only the work that the edit needs. Each solid and each pass has a key that covers the code and the parameters that it can read. The check builds a solid again only if its key moved. It runs a pass again only if the key of the pass moved, and it replays the other verdicts from disk. The second line of the output gives the number of replayed passes.
+
+```bash
+case/.venv/bin/python case/check.py --plan     # list what the edit makes the run do, then stop
+case/.venv/bin/python case/check.py            # after an edit: only what the edit can change
+case/.venv/bin/python case/check.py --recheck  # before export: every pass again
+case/.venv/bin/python case/audit.py            # prove that no key is too narrow
+```
+
+The front shell is built in two steps. `front_blank()` is the shell before the cuts round the wheel, and `front_shell()` makes those cuts last. An edit to the ring insert or its bore keeps the cached blank.
+
+A stored verdict is never used with `--recheck` or with `CASE_NO_CACHE=1`.
+
 A run spreads its passes across `--jobs` processes, which defaults to 10. The
 suite is CPU-bound, so a serial run leaves a workstation idle. One pass,
-`assembly.parts_are_sound`, takes about 10 minutes on its own and sets the
-floor that no value gets under.
+`assembly.parts_are_sound`, sets the floor of a run that measures every part.
+It keeps the reading of each part, so a later run measures only the parts
+that changed.
 
 ```bash
 case/.venv/bin/python case/check.py --jobs 1   # serial
@@ -690,6 +706,8 @@ The STL cache absorbs one known nondeterministic tessellation result in the back
 | `case.py` | Thin build and export entry point |
 | `check.py` | Thin validation entry point |
 | `cache.py` | Geometry and STL cache |
+| `deps.py` | The key of each builder and each pass, from the source |
+| `audit.py` | A run that proves the keys of `deps.py` |
 | `model/` | Case feature builders and export metadata |
 | `checks/` | Validation modules for built geometry |
 | `fonts/` | Vendored legend font and license |

@@ -1232,35 +1232,10 @@ def _merged(*run_lists):
     return out
 
 
-def one_piece_front(front, insert, one_piece):
-    """The one-piece front is one solid with one shell, and it holds every
-    point that the recessed front and the footless ring insert hold.
-
-    One shell is what proves that no closed void is left inside where the two
-    parts met. The containment is read along rays: on each ray, the runs of
-    the front and of the insert together must lie inside the runs of the
-    one-piece front. The insert's loft stands a few thousandths off the true
-    cuts, so a run that is not inside still passes if it is no longer than
-    ONE_PIECE_TOL, or if its middle is within ONE_PIECE_TOL of the one-piece
-    front's own surface. Returns the problems and the readings."""
-    problems = []
-    part = "case-front-one-piece"
-    solids = one_piece.solids()
-    shells = one_piece.shells()
-    if len(solids) != 1:
-        problems.append(Problem(
-            f"the one-piece front is {len(solids)} solids, not one", part=part
-        ))
-    if len(shells) != 1:
-        problems.append(Problem(
-            f"the one-piece front has {len(shells)} shells, not one: a second "
-            "shell is a void closed inside the part, where the insert met the "
-            "front",
-            part=part,
-        ))
-    if not one_piece.is_valid:
-        problems.append(Problem("the one-piece front is not a valid solid", part=part))
-
+def _one_piece_cover(front, insert, one_piece):
+    """The ray reading of one_piece_front(): (misses, unmeasured, rays, held,
+    worst). It reads the three shapes only, so verdicts.measured() can keep it
+    under their identities."""
     wx, wy = board.wheel_center()
     top = SHELL_FRONT + 1
     reach = ONE_PIECE_RING_R + CROP_MARGIN
@@ -1302,6 +1277,44 @@ def one_piece_front(front, insert, one_piece):
                 worst = max(worst, off)
             else:
                 misses.append((off, last - first, p))
+    return misses, unmeasured, rays, held, worst
+
+
+def one_piece_front(front, insert, one_piece):
+    """The one-piece front is one solid with one shell, and it holds every
+    point that the recessed front and the footless ring insert hold.
+
+    One shell is what proves that no closed void is left inside where the two
+    parts met. The containment is read along rays: on each ray, the runs of
+    the front and of the insert together must lie inside the runs of the
+    one-piece front. The insert's loft stands a few thousandths off the true
+    cuts, so a run that is not inside still passes if it is no longer than
+    ONE_PIECE_TOL, or if its middle is within ONE_PIECE_TOL of the one-piece
+    front's own surface. Returns the problems and the readings."""
+    problems = []
+    part = "case-front-one-piece"
+    solids = one_piece.solids()
+    shells = one_piece.shells()
+    if len(solids) != 1:
+        problems.append(Problem(
+            f"the one-piece front is {len(solids)} solids, not one", part=part
+        ))
+    if len(shells) != 1:
+        problems.append(Problem(
+            f"the one-piece front has {len(shells)} shells, not one: a second "
+            "shell is a void closed inside the part, where the insert met the "
+            "front",
+            part=part,
+        ))
+    if not one_piece.is_valid:
+        problems.append(Problem("the one-piece front is not a valid solid", part=part))
+
+    names = [cache.identity(shape) for shape in (front, insert, one_piece)]
+    misses, unmeasured, rays, held, worst = verdicts.measured(
+        _one_piece_cover,
+        "\0".join(names) if all(names) else None,
+        front, insert, one_piece,
+    )
     misses.sort(reverse=True)
     for off, run, p in misses[:ONE_PIECE_SHOWN]:
         problems.append(Problem(

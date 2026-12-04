@@ -1532,6 +1532,12 @@ def _selection(argv):
         help="run every pass again rather than replaying stored verdicts, "
         "keeping the solids warm",
     )
+    parser.add_argument(
+        "--plan",
+        action="store_true",
+        help="list the passes that this run would run and those it would "
+        "replay, then stop without a build",
+    )
     args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
@@ -1695,6 +1701,8 @@ _CACHED_SOLIDS = {
     "back": lambda: [functools.partial(case.back_shell)],
     "back_one_piece": lambda: [functools.partial(case.back_shell, one_piece=True)],
     "front_one_piece": lambda: [functools.partial(case.front_shell, one_piece=True)],
+    "front_blank": lambda: [functools.partial(case.front_blank)],
+    "front_blank_fdm": lambda: [functools.partial(case.front_blank, fdm=True)],
     "led_ring_insert": lambda: [functools.partial(case.led_ring_insert)],
     "led_ring_insert_footless": lambda: [
         functools.partial(case.led_ring_insert, feet=False, flange=False)
@@ -1774,7 +1782,7 @@ def _cold_calls(name):
     ]
 
 
-def _prewarm(features):
+def _prewarm(features, jobs):
     """Build whatever this selection needs and does not have, once, here.
 
     Each worker builds its own solids and every one of those goes through the
@@ -1791,8 +1799,8 @@ def _prewarm(features):
     more than the fan-out could ever save. That is what _FEATURE_SOLIDS is for.
 
     A fully warm selection returns having built nothing and said nothing, which
-    is the common case and must stay free: this runs in the parent, serially,
-    so anything it does is time the pool is not running.
+    is the common case and must stay free: this runs before the pool of
+    passes starts, so anything it does is time that pool is not running.
     """
     wanted = dict.fromkeys(
         name for feature in features for name in _FEATURE_SOLIDS.get(feature, ())
@@ -1801,13 +1809,54 @@ def _prewarm(features):
     if not cold:
         return
     print(f"prewarming {', '.join(cold)} before fanning out", flush=True)
-    for name in cold:
-        # Retested rather than reusing the list above, because one build can
-        # write another name's blob on the way past: front_shell cuts the
-        # keypad recess, so building the front leaves the recess warm and the
-        # second entry with nothing left to do.
-        for call in _cold_calls(name):
-            call()
+    # Two waves, each across the pool. A front is front_blank() and then the
+    # cuts round the wheel, so the blanks go in the first wave with every solid
+    # that is not a front. The fronts go in the second wave, and each one loads
+    # its blank. In one wave, each front would build the same blank again.
+    blanks = [
+        blank
+        for blank, fronts in _BLANKS.items()
+        if any(front in cold for front in fronts)
+    ]
+    late = [name for name in cold if name in _AFTER_BLANKS]
+    first = blanks + [name for name in cold if name not in _AFTER_BLANKS]
+    for wave in (first, late):
+        wave = [name for name in wave if _cold_calls(name)]
+        if len(wave) < 2 or jobs < 2:
+            for name in wave:
+                _prewarm_one(name)
+            continue
+        with ProcessPoolExecutor(
+            max_workers=min(jobs, len(wave)),
+            initializer=_prewarm_initializer,
+            mp_context=multiprocessing.get_context("spawn"),
+        ) as executor:
+            list(executor.map(_prewarm_one, wave))
+
+
+_BLANKS = {
+    "front_blank": ("front", "front_one_piece"),
+    "front_blank_fdm": ("front_fdm",),
+}
+"""Each cached blank, and the fronts that front_shell() cuts from it."""
+
+_AFTER_BLANKS = (
+    "front", "front_one_piece", "front_fdm", "keypad_recess", "keypad_outline_groove",
+)
+"""The names that wait for the blanks. The two keypad cuts are here because
+a blank builds them on its way, so the second wave finds them on disk."""
+
+
+def _prewarm_initializer():
+    os.environ["CASE_CACHE_PARALLEL"] = "1"
+
+
+def _prewarm_one(name):
+    """Build what one _CACHED_SOLIDS name still lacks. A task is a name, because
+    a name crosses a spawn and a partial of a wrapped builder may not."""
+    # Retested, because one build can write the blob of another name.
+    for call in _cold_calls(name):
+        call()
 
 
 def _cost(record):
@@ -1953,6 +2002,25 @@ def main(argv=None):
             by_index[index] = stored
     print(verdicts.provenance(len(by_index), total))
     pending = [index for index in selected_indices if index not in by_index]
+    if args.plan:
+        for feature in selected_features:
+            names = [
+                CHECKS[index][1].__name__.lstrip("_")
+                for index in pending
+                if CHECKS[index][0] == feature
+            ]
+            count = sum(1 for f, _ in selected_checks if f == feature)
+            print(f"{feature}: {len(names)} of {count} to run"
+                  + (f": {', '.join(names)}" if names else ""))
+        cold = [
+            name
+            for name in dict.fromkeys(
+                n for i in pending for n in _FEATURE_SOLIDS.get(CHECKS[i][0], ())
+            )
+            if _cold_calls(name)
+        ]
+        print(f"solids to build: {', '.join(cold) or 'none'}")
+        sys.exit(0)
     if args.jobs == 1 or len(pending) < 2:
         solids = Solids()
         for index in selected_indices:
@@ -1971,7 +2039,7 @@ def main(argv=None):
         # Nothing to prewarm into when the cache is off: the workers would
         # rebuild regardless, so the parent's build would be pure added time.
         if cache.enabled():
-            _prewarm(pending_features)
+            _prewarm(pending_features, args.jobs)
         workers = min(args.jobs, len(pending))
         if not args.quiet:
             print(

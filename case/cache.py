@@ -1,32 +1,30 @@
-"""Persistent solid cache, so an unchanged model reloads instead of rebuilding.
+"""Persistent solid cache, so an unchanged builder reloads instead of rebuilding.
 
-Every cached builder is a pure function of a fixed set of files: the geometry
-under model/, the parameters, the board readers, the legend fonts and glyphs,
-and the board files board.py reads, frozen V2 ones included. Those files are
-hashed by content into one key, and the key names a directory under .cache
-holding a BREP blob per builder plus the manifest of what was hashed. Any byte
-change anywhere in that set gives a new key, so the whole cache is missed at
-once. One global key rather than a dependency graph per builder: nothing here
-is expensive enough to be worth tracking which module feeds which shape, and a
-graph that is subtly wrong caches a stale solid, which makes every check that
-probes it vacuous.
+Each cached builder has a key of its own. deps.py finds, from the source,
+every function and parameter that the builder can read, and hashes them with
+the board files, the fonts, the glyphs and the library versions. The key
+names a BREP blob under .cache/parts. An edit moves only the keys of the
+builders that can read the edited code, so a change to the ring insert does
+not rebuild the back shell. deps.py says why a key cannot be too narrow, and
+audit.py proves it against a real run.
 
-A key directory outlives the run that wrote it. The key is a content hash of
-every input, so an old directory cannot hold a stale solid: the bytes that built
-it are the bytes that name it. Keeping a few therefore costs disk and nothing
-else, and it buys back the loop this model is actually edited in. A parameter
-that is tried and then reverted used to cost two full rebuilds, because the run
-that tried it deleted the directory the revert needed.
+A blob outlives the run that wrote it. Its name is a hash of its inputs, so an
+old blob cannot hold a stale solid. Keeping a few costs disk and nothing else,
+and a parameter that is tried and then reverted replays from disk.
 
 STL bytes are cached beside the BREPs because a BREP round trip does not
 reproduce them: the geometry is identical to the last digit but the tessellation
 is not, so a warm run copies the STL it wrote cold rather than re-meshing.
+
+key() is still one hash over every input. It names the directory for the files
+that have no builder of their own, such as the feature map.
 
 `CASE_NO_CACHE=1` bypasses both read and write.
 """
 
 import functools
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -35,6 +33,8 @@ import uuid
 from pathlib import Path
 
 from build123d import Compound, export_brep, import_brep
+
+import deps
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
@@ -44,7 +44,14 @@ from OCP.IMeshTools import IMeshTools_Parameters
 from OCP.StlAPI import StlAPI_Writer
 
 HERE = Path(__file__).resolve().parent
-CACHE = HERE / ".cache"
+CACHE = Path(os.environ.get("CASE_CACHE_DIR") or HERE / ".cache")
+"""CASE_CACHE_DIR moves the cache, for a run that must start cold and leave
+the working cache alone."""
+PARTS = CACHE / "parts"
+"""One BREP or STL file per builder call and per key of that builder."""
+
+RESERVED = ("parts", "verdicts")
+"""Directories under CACHE that are not named after key()."""
 
 STL_DEFLECTION = 0.005
 STL_ANGULAR_DEFLECTION = 0.03
@@ -70,10 +77,10 @@ far fewer facet steps over 3 degrees. The other faces keep deflection control,
 because the front's large faces lost volume without it."""
 
 CACHE_KEEP = 4
-"""How many key directories to keep, the live one included.
+"""How many blobs to keep for each builder call, the live one included.
 
-A key holds every solid for one state of the model, so the budget is disk, not
-risk. CASE_CACHE_KEEP overrides it. Set it to 1 to keep only the live key.
+Each blob is one state of one solid, so the budget is disk, not risk.
+CASE_CACHE_KEEP overrides it. Set it to 1 to keep only the live blob.
 """
 
 USED = "last-used"
@@ -184,7 +191,11 @@ def _evict(target):
     directories on disk and not the number of spare ones.
     """
     others = sorted(
-        (d for d in CACHE.iterdir() if d.is_dir() and d != target),
+        (
+            d
+            for d in CACHE.iterdir()
+            if d.is_dir() and d != target and d.name not in RESERVED
+        ),
         key=_last_used,
         reverse=True,
     )
@@ -220,13 +231,11 @@ def _open_for_write():
 
 
 def provenance():
-    """One line saying where this run's geometry came from."""
+    """One line saying where this run's geometry comes from."""
     if not enabled():
         return "cache: disabled by CASE_NO_CACHE, building everything"
-    blobs = sorted(_dir().glob("*.brep")) if _dir().is_dir() else []
-    if not blobs:
-        return f"cache: miss {key()}, building everything"
-    return f"cache: hit {key()}, {len(blobs)} solids on disk"
+    blobs = len(list(PARTS.glob("*.brep"))) if PARTS.is_dir() else 0
+    return f"cache: source {key()}, one key per builder, {blobs} solids on disk"
 
 
 def _blob_name(name, args, kwargs):
@@ -234,22 +243,69 @@ def _blob_name(name, args, kwargs):
     return re.sub(r"[^A-Za-z0-9_.-]", "_", "-".join(fields))
 
 
+def _use(blob):
+    """Stamp a blob as read by this run, so the least recently used one goes
+    first. Best effort: a cache that cannot record its recency still serves."""
+    try:
+        os.utime(blob)
+    except OSError:
+        pass
+
+
+def _trim(directory, stem, suffix):
+    """Keep the _keep() most recently used files named <stem>.<key><suffix>."""
+    if _parallel():
+        return
+    variants = sorted(
+        directory.glob(f"{stem}.{'?' * 16}{suffix}"),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    for stale in variants[_keep():]:
+        stale.unlink(missing_ok=True)
+
+
+def _part(builder, args, kwargs):
+    """(blob name, blob path) of one builder call under the builder's own key.
+
+    The name holds only the arguments that are not at their default, by
+    parameter name. So `front_blank()`, `front_blank(False)` and
+    `front_blank(fdm=False)` are one blob.
+    """
+    signature = inspect.signature(builder)
+    bound = signature.bind(*args, **kwargs)
+    given = {
+        name: value
+        for name, value in bound.arguments.items()
+        if signature.parameters[name].default != value
+    }
+    name = _blob_name(builder.__name__, (), given)
+    return name, PARTS / f"{name}.{deps.key(builder.__name__)}.brep"
+
+
+def _tag(shape, name, part_key):
+    """Remember which blob a shape is, for export_stl_cached().
+
+    The third field is the shape itself. A moved copy shares its geometry, and
+    the result of a boolean does not, so that field tells the two apart.
+    """
+    try:
+        shape.case_blob = (name, part_key, shape.wrapped)
+    except AttributeError:
+        pass
+    return shape
+
+
 def cached(builder, *args, **kwargs):
     """True when this builder's blob for these arguments is already on disk.
 
-    provenance() answers "did this run find a cache at all", for a human to
-    read at the top of a report. This answers "is this one shape already built",
-    for a caller deciding whether building it itself is worth the wait. They are
-    not the same question, and confusing them is expensive: a key directory
-    holding one blob of thirty reads as a hit and is still very nearly a cold
-    build.
-
-    Read only. It hashes nothing, writes nothing and evicts nothing, it just
-    asks after the blob `solid` would have looked for.
+    Read only. It writes nothing and evicts nothing, it just asks after the
+    blob `solid` would look for. A caller uses it to decide whether a build is
+    worth doing before a pool of workers starts.
     """
     if not enabled():
         return False
-    return (_dir() / f"{_blob_name(builder.__name__, args, kwargs)}.brep").exists()
+    return _part(builder, args, kwargs)[1].exists()
 
 
 def solid(builder):
@@ -263,15 +319,18 @@ def solid(builder):
     def wrapped(*args, **kwargs):
         if not enabled():
             return builder(*args, **kwargs)
-        name = _blob_name(builder.__name__, args, kwargs)
-        blob = _dir() / f"{name}.brep"
+        name, blob = _part(builder, args, kwargs)
+        part_key = deps.key(builder.__name__)
         if blob.exists():
-            return import_brep(blob)
+            _use(blob)
+            return _tag(import_brep(blob), name, part_key)
         shape = builder(*args, **kwargs)
-        partial = _partial(_open_for_write() / f"{name}.brep")
+        PARTS.mkdir(parents=True, exist_ok=True)
+        partial = _partial(blob)
         export_brep(shape, partial)
         partial.replace(blob)
-        return shape
+        _trim(PARTS, name, ".brep")
+        return _tag(shape, name, part_key)
 
     return wrapped
 
@@ -352,18 +411,60 @@ def _write_stl(shape, dest):
         raise RuntimeError(f"STL write failed: {dest}")
 
 
+def identity(shape):
+    """A string that names this shape and its place, or None.
+
+    Only a shape that a cached builder returned has one, moved or not. The
+    result of a boolean has none, because no key covers how it was made.
+    """
+    tag = getattr(shape, "case_blob", None)
+    if tag is None or not shape.wrapped.IsPartner(tag[2]):
+        return None
+    name, part_key, _ = tag
+    trsf = shape.wrapped.Location().Transformation()
+    place = [round(trsf.Value(row, column), 9) for row in (1, 2, 3) for column in (1, 2, 3, 4)]
+    return f"{name}\0{part_key}\0{place}"
+
+
+def file_identity(path):
+    """A string that names the bytes of one file."""
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _stl_blob(shape, dest):
+    """(where the cached bytes of this export are, the stem to trim by).
+
+    The mesh depends on the shape and on where it is, and identity() names
+    both. A shape without one falls back to the directory of key(), which
+    every edit moves, and has no stem.
+    """
+    name = identity(shape)
+    if name is None:
+        return _dir() / dest.name, None
+    digest = hashlib.sha256(
+        f"{name}\0{deps.key('_write_stl')}".encode()
+    ).hexdigest()[:16]
+    return PARTS / f"{dest.name}.{digest}.stl", dest.name
+
+
 def export_stl_cached(shape, dest):
     """Write dest, from the cached bytes if this shape has been meshed before."""
     dest = Path(dest)
     if not enabled():
         _write_stl(shape, dest)
         return
-    blob = _dir() / dest.name
+    blob, stem = _stl_blob(shape, dest)
     if blob.exists():
+        _use(blob)
         shutil.copyfile(blob, dest)
         return
     _write_stl(shape, dest)
-    _open_for_write()
+    if stem is None:
+        _open_for_write()
+    else:
+        PARTS.mkdir(parents=True, exist_ok=True)
     partial = _partial(blob)
     shutil.copyfile(dest, partial)
     partial.replace(blob)
+    if stem is not None:
+        _trim(PARTS, stem, ".stl")

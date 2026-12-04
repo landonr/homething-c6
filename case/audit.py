@@ -36,6 +36,10 @@ sys.path.insert(0, str(HERE))
 import deps  # noqa: E402
 
 _SUBJECTS = []
+
+PLUMBING = ("cache.py", "deps.py", "audit.py", os.path.join("checks", "verdicts.py"))
+"""Files that keep and name results. They measure nothing, so a call into one
+is not a reading of the model."""
 """The builders and the pass that are running now: (name, calls, parameters)."""
 
 _OWNERS = {}
@@ -63,6 +67,8 @@ def _owner(code):
         filename = _REAL[code.co_filename] = os.path.realpath(code.co_filename)
     graph = deps.graph()
     if filename not in graph.lines or code.co_name == "<module>":
+        return ""
+    if os.path.relpath(filename, HERE) in PLUMBING:
         return ""
     return graph.owner(filename, code.co_firstlineno) or f"?{filename}:{code.co_firstlineno}"
 
@@ -92,7 +98,11 @@ def _subject(name):
         yield
     finally:
         _SUBJECTS.pop()
-        allowed = deps.closure(name)
+        allowed = set(deps.closure(name))
+        from checks import verdicts
+
+        for runner in verdicts.RUNNER:
+            allowed |= deps.closure(runner)
         outside = sorted((entry[1] | (entry[2] & _parameters())) - allowed)
         with open(os.environ["CASE_AUDIT_LOG"], "a") as log:
             log.write(

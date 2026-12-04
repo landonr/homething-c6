@@ -184,6 +184,15 @@ class Graph:
             elif isinstance(item, ast.Constant) and isinstance(item.value, str):
                 if item.value.isidentifier():
                     wide.add(item.value)
+            elif isinstance(item, ast.ImportFrom):
+                # An import inside a function binds a local name, which the
+                # scope filter above drops. The name it takes is a global of
+                # another module, so it is a reference.
+                wide.update(alias.name for alias in item.names)
+                if not item.module:
+                    loose = True
+            elif isinstance(item, ast.Import):
+                loose = True
         for item in ast.walk(node):
             if not isinstance(item, ast.Attribute):
                 continue

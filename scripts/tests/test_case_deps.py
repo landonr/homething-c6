@@ -131,6 +131,11 @@ class CaseDeps(unittest.TestCase):
         )
         self.assertIn("IR_WINDOW_T", after.names("_probe"))
 
+    def test_import_inside_a_function_is_in_the_key(self):
+        # led_ring_bore_round() imports face_floor_at in its own body, so the
+        # name is a local there. The insert still reads the keypad face.
+        self.assertIn("face_floor_at", self.before.names("led_ring_insert"))
+
     def test_load_time_statement_moves_every_key(self):
         after = self.edited(
             "model/usb.py", r"\Z", "\nfor _item in range(2):\n    pass\n"

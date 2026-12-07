@@ -1414,14 +1414,15 @@ def _one_piece_window(s):
     problems, panes = one_piece_window(s.back_one_piece)
     problems += receiver_clearance(s.back_one_piece)
     where = (
-        f"{panes[0]} readings across the well, {panes[1]:.3f} .. {panes[2]:.3f}"
+        f"{panes[0]} readings across the aperture, {panes[1]:.3f} .. {panes[2]:.3f}"
         if panes
         else "no reading"
     )
     return _report(
         problems,
         f"the one-piece back clears U2's complete envelope, and U2's beam "
-        f"crosses only the pane's {params.IR_WINDOW_T:.2f}: {where}",
+        f"crosses the pane and flange's "
+        f"{params.IR_WINDOW_T + params.IR_WINDOW_FLANGE_T:.2f}: {where}",
     )
 
 

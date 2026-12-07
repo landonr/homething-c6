@@ -3,7 +3,7 @@ recess sunk into the front face around them and around the wheel, and the soft
 pad that carries a stem and a plunger under every switch.
 
 The recess has two superellipse basins and one angular-blend wheel basin. Two
-necks join them into one C1 depth field, cut as one loft along y. Read
+necks join them into one C1 depth field, cut under one smooth floor. Read
 recess_spine() and face_depth_at() first: everything else about it, including
 every check, is built off those two."""
 
@@ -19,6 +19,7 @@ from build123d import (
     BuildSketch,
     Circle,
     Cone,
+    Edge,
     Face,
     Kind,
     Locations,
@@ -32,7 +33,6 @@ from build123d import (
     chamfer,
     extrude,
     fillet,
-    loft,
     make_face,
     offset,
 )
@@ -70,6 +70,7 @@ from .stack import (
     STIFFENED_WALL,
     SWITCH_TOP,
     WHEEL_OPENING_R,
+    _height_field_patches,
     cap_top,
     face_z,
     stem_top,
@@ -655,18 +656,16 @@ def face_depth_at(x, y):
     _spine_depth(). The soft rim roll, _soft_rim(), is set to zero, because
     the rim chamfer replaces it.
 
-    The one piece of recess arithmetic in the model. The loft is built from it,
+    The one piece of recess arithmetic in the model. The cutter is built from it,
     check.py measures the built solid against it, and mic.py opens the inlet at
     whatever it says the floor is over the board's acoustic port, so none of
     the three can drift from the others.
 
     Within RECESS_CHAMFER_W inside the rim, the depth is the rim chamfer's
-    (_chamfer_z()). In each section normal to the outline, a round leaves the
+    (_cut_floor()). In each section normal to the rim, a round leaves the
     face at the rim for RECESS_CHAMFER_ROUND_W, and a second round meets the
     dish floor RECESS_CHAMFER_W in, RECESS_CHAMFER_INNER_ROUND_W wide
-    (_rim_section()). The loft
-    reads the dish alone, _spine_depth(), and keypad_chamfer() cuts the
-    chamfer.
+    (_rim_section()). keypad_recess() cuts both under one smooth floor.
     """
     return _field_depth(recess_spine(y), x, y)
 
@@ -674,94 +673,111 @@ def face_depth_at(x, y):
 def _field_depth(spine, x, y):
     """face_depth_at() at (x, y), from a recess_spine(y) result already in hand:
     the chamfer's depth from where its top round leaves the face to the
-    chamfer's inner ring, the dish's own depth inside that ring, and zero
+    chamfer's inner edge, the dish's own depth inside that edge, and zero
     outside the top round's start."""
-    if params.RECESS_CHAMFER_W <= 0.0:
-        return _spine_depth(spine, x, y)
-    if not _in_ring(_start_index(), x, y):
+    width, out = params.RECESS_CHAMFER_W, params.RECESS_CHAMFER_ROUND_OUT
+    if width <= 0.0:
+        raise ValueError("RECESS_CHAMFER_W is zero, and the recess needs its rim chamfer")
+    y0, y1 = recess_span()
+    if not y0 - out < y < y1 + out or abs(x - centerline_x()) >= _rim_widest() + out:
         return 0.0
-    if _in_ring(_chamfer_index(), x, y):
-        return _spine_depth(spine, x, y)
-    return max(0.0, face_z(x, y) - _chamfer_z(x, y))
+    s, px, py, nx, ny = _rim_signed(spine, x, y)
+    if s <= -out:
+        return 0.0
+    if s >= width:
+        return _spine_depth(spine, x, y, 0.0)
+    return max(0.0, face_z(x, y) - _rim_section(px, py, nx, ny)(s))
 
 
-CHAMFER_GRID = 0.5
-"""Cell size, in mm, of the plan grids that the chamfer's lookups file
-polygon edges and floor triangles in, so a query reads a few and not all."""
+RIM_SAMPLES = 40001
+"""Stations along y that _rim_loop() reads the rim's half width at. They
+crowd toward both tips, where the rim turns fastest."""
+
+RIM_STEP = 0.004
+"""Arc length between two points of _rim_loop(). The polyline then stands
+less than a nanometre off the rim."""
 
 
-def _ring_index(ring):
-    """{row: [(x0, y0, x1, y1)]}: the edges of one closed polygon, filed under
-    each CHAMFER_GRID row of y that they span."""
-    index = {}
-    for (x0, y0, *_), (x1, y1, *_) in zip(ring, ring[1:] + ring[:1]):
-        j0 = math.floor(min(y0, y1) / CHAMFER_GRID)
-        j1 = math.floor(max(y0, y1) / CHAMFER_GRID)
-        for j in range(j0, j1 + 1):
-            index.setdefault(j, []).append((x0, y0, x1, y1))
-    return index
-
-
-@functools.cache
-def _start_index():
-    return _ring_index(_chamfer_rings()[0])
+def _rim_widest():
+    """Largest half width of the rim."""
+    return max(recess.ax for recess in keypad_recesses().values())
 
 
 @functools.cache
-def _chamfer_index():
-    return _ring_index(_chamfer_rings()[2])
+def _rim_loop():
+    """(points, tree): the rim of the merged recess as a closed polyline at
+    even arc length, counter-clockwise, and a KD-tree of its points.
+
+    The rim is the dish's own zero contour: recess_spine(y).width either side
+    of the centerline, between the two tips of recess_span(). The chamfer's
+    sections stand on this line, not on the polygon of recess_outline(), so
+    the chamfer has no corner at a station."""
+    import numpy as np
+    from scipy.spatial import cKDTree
+
+    cx = centerline_x()
+    y0, y1 = recess_span()
+    turn = np.linspace(0.0, math.pi, RIM_SAMPLES)
+    ys = (y0 + y1) / 2 - (y1 - y0) / 2 * np.cos(turn)
+    ys[0], ys[-1] = y0, y1
+    widths = np.array([recess_spine(float(y)).width for y in ys])
+    widths[0] = widths[-1] = 0.0
+    loop = np.concatenate(
+        [
+            np.column_stack([cx + widths, ys]),
+            np.column_stack([cx - widths[-2:0:-1], ys[-2:0:-1]]),
+        ]
+    )
+    closed = np.vstack([loop, loop[:1]])
+    steps = np.diff(closed, axis=0)
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(steps[:, 0], steps[:, 1]))])
+    even = np.linspace(0.0, s[-1], int(s[-1] / RIM_STEP), endpoint=False)
+    points = np.column_stack(
+        [np.interp(even, s, closed[:, 0]), np.interp(even, s, closed[:, 1])]
+    )
+    return tuple(map(tuple, points.tolist())), cKDTree(points)
 
 
-def _in_ring(index, x, y):
-    """Whether (x, y) is inside the polygon of one _ring_index(): an even-odd
-    count of the edges that a ray from the point toward +x crosses."""
-    inside = False
-    for x0, y0, x1, y1 in index.get(math.floor(y / CHAMFER_GRID), ()):
-        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
-            inside = not inside
-    return inside
-
-
-@functools.cache
-def _chamfer_cells():
-    """{cell: [triangle]}: the chamfer floor's triangles, filed under each
-    CHAMFER_GRID cell that their plan bounding box touches."""
-    cells = {}
-    for tri in _chamfer_floor():
-        xs = [p[0] for p in tri]
-        ys = [p[1] for p in tri]
-        i0, i1 = (math.floor(v / CHAMFER_GRID) for v in (min(xs), max(xs)))
-        j0, j1 = (math.floor(v / CHAMFER_GRID) for v in (min(ys), max(ys)))
-        for i in range(i0, i1 + 1):
-            for j in range(j0, j1 + 1):
-                cells.setdefault((i, j), []).append(tri)
-    return cells
-
-
-def _chamfer_z(x, y):
-    """The chamfer floor's z over (x, y), by barycentric weights in the floor
-    triangle that holds the point. A point on no triangle, which only float
-    error at a triangle edge can leave, takes the triangle it is least
-    outside."""
+def _rim_foot(x, y):
+    """(distance, px, py, tx, ty): the point of _rim_loop() nearest to (x, y)
+    and the unit tangent of its segment, counter-clockwise."""
+    points, tree = _rim_loop()
+    nearest = int(tree.query((x, y))[1])
     best = None
-    cell = (math.floor(x / CHAMFER_GRID), math.floor(y / CHAMFER_GRID))
-    for a, b, c in _chamfer_cells().get(cell, ()):
-        det = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
-        wa = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / det
-        wb = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / det
-        wc = 1.0 - wa - wb
-        least = min(wa, wb, wc)
-        if best is None or least > best[0]:
-            best = (least, wa * a[2] + wb * b[2] + wc * c[2])
-        if least >= 0.0:
-            break
-    return best[1] if best else face_z(x, y)
+    for j in (nearest - 1, nearest):
+        ax, ay = points[j]
+        bx, by = points[(j + 1) % len(points)]
+        dx, dy = bx - ax, by - ay
+        length = math.hypot(dx, dy)
+        t = min(max(((x - ax) * dx + (y - ay) * dy) / (length * length), 0.0), 1.0)
+        px, py = ax + t * dx, ay + t * dy
+        d = math.hypot(x - px, y - py)
+        if best is None or d < best[0]:
+            best = (d, px, py, dx / length, dy / length)
+    return best
+
+
+RIM_ON = 1e-6
+"""Under this distance from the rim, a point takes the rim's own normal. The
+direction from the foot to the point is not defined on the rim itself."""
+
+
+def _rim_signed(spine, x, y):
+    """(s, px, py, nx, ny) for (x, y), from a recess_spine(y) result already
+    in hand: its distance s from the rim, negative outside, its nearest rim
+    point, and the inward normal of the section through both."""
+    d, px, py, tx, ty = _rim_foot(x, y)
+    inside = spine.width > 0.0 and abs(x - centerline_x()) < spine.width
+    if d < RIM_ON:
+        return (d if inside else -d), px, py, -ty, tx
+    sign = 1.0 if inside else -1.0
+    return sign * d, px, py, sign * (x - px) / d, sign * (y - py) / d
 
 
 def _spine_depth(spine, x, y, least=None):
     """The dish's own depth at (x, y), from a recess_spine(y) result already in
-    hand, with no rim chamfer. The loft is built from this. A softened depth under
-    `least`, RIM_DEPTH_MIN by default, is zero.
+    hand, with no rim chamfer. A softened depth under `least`, RIM_DEPTH_MIN by
+    default, is zero. The recess cutter reads it with no cutoff.
 
     The lip lift then multiplies the softened depth by one less spine.lift
     times _lip_rise(). The floor then sits closer to the face toward the side
@@ -793,15 +809,12 @@ def _lip_rise(dx, y):
 
 
 RIM_DEPTH_MIN = 0.005
-"""Least dish depth the field keeps. A softened depth under this is zero.
+"""Least dish depth that _spine_depth() keeps by default. A softened depth
+under this is zero.
 
-The soft rim meets the face with zero slope, so near a rim, and over a long
-stretch near each tip, the floor is only microns under the face. The loft then
-crosses the face at a grazing angle, and the cut leaves slivers that mesh torn.
-With this floor, the field ends with a step of this height, and every loft
-point that has less depth is lifted RIM_LIFT above the face, so the loft
-crosses the face steeply. The step is far under a print layer, and the rim
-moves inward by about a tenth."""
+recess_stations() reads the dish with this cutoff where it places the stations
+of recess_outline(). The recess cutter and face_depth_at() read the dish with
+no cutoff, because the rim chamfer replaces the dish near the rim."""
 
 
 def _soft_rim(d, c):
@@ -1042,8 +1055,7 @@ def _profile_u():
 
 def _floor_points(y, us):
     """[(x, y, z)] of the floor at station y at each u: the built face less the
-    softened depth after the lip lift, with no RIM_DEPTH_MIN cut and no
-    RIM_LIFT."""
+    softened depth after the lip lift, with no RIM_DEPTH_MIN cut."""
     spine = recess_spine(y)
     width = max(spine.width, SECTION_MIN_WIDTH)
     xs = [centerline_x() + u * width for u in us]
@@ -1141,115 +1153,214 @@ clear of a rim, so this never fires on the present layout; it is here so that a
 future station list cannot turn a loft into a crash."""
 
 
-RIM_LIFT = 0.02
-"""How far above the built face each station's two rim points sit. The floor
-follows the face, so its rim lands on the face itself. The face is curved
-and the loft is ruled between stations. Without the lift, the rim edge between
-two stations dips a few hundred-thousandths into the shell and leaves a sliver
-of rim wall. The lift keeps that edge above the face, so the floor's steep last
-facet crosses the face cleanly. The visible rim moves inward by about a
-hundredth."""
+CUT_RAMP = 1.0
+"""Curvature, per mm, of the cutter floor's rise above the face outside the
+top round's start. The floor leaves the face there with the face's own slope,
+so the cutter and the face do not run together past the rim."""
+
+CUT_BLEND_START = 0.3
+"""Distance outside the top round's start where the cutter's floor starts to
+leave the face for CUT_FLAT_RISE."""
+
+CUT_BLEND_END = 1.0
+"""Distance outside the top round's start where the cutter's floor is flat.
+It must not be more than KEYPAD_EDGE_MARGIN less RECESS_CHAMFER_ROUND_OUT, or
+the floor still follows the face at a side wall, where the face is vertical."""
+
+CUT_FLAT_RISE = 0.3
+"""Height of the cutter's flat floor above the crown, SHELL_FRONT. It must be
+less than MERGE, the height of the cutter's top."""
+
+CUT_PAD = 0.5
+"""Flat floor that the cutter keeps past CUT_BLEND_END on every side."""
+
+RECESS_GRID = 0.125
+"""Spacing, in mm, of the grid that the cutter's floor is interpolated on. At
+this spacing the spline stands under 0.001 off the field on the dish and the
+chamfer."""
+
+RECESS_PATCH_SPANS = 8
+"""Knot spans in each direction of one patch of the cutter's floor. See
+FACE_PATCH_SPANS."""
+
+RECESS_FIT_STRIDE = 5
+"""_recess_spline() reads its fit at the centre of every cell this far apart
+in both directions."""
+
+RECESS_FIT_TOLERANCE = 0.0015
+"""Largest error that _recess_spline() accepts on the surface that the cut
+leaves. A parameter change that the grid cannot follow stops the build."""
+
+RECESS_FIT_CLEAR = 0.002
+"""Where the field stands at least this far above the face, the spline must
+also stand above the face, or the cutter marks the face outside the rim."""
 
 
-def _station_floor(y, tip=False):
-    """[(x, z)] of the floor curve at one station, rim to rim: the points
-    _station_section() closes into a face.
+def _cut_floor(x, y):
+    """z of the recess cutter's floor over (x, y).
 
-    The floor is the dish alone, face_z() less _spine_depth(), with no rim
-    chamfer.
-    The two rim points, and every point with no depth under RIM_DEPTH_MIN, are
-    held RIM_LIFT above the built face. At a `tip` station, one of the two
-    ends of the recess, every point is held there. The points sit at the same
-    _profile_u() on every station.
+    Inside the chamfer's inner edge it is the dish, face_z() less
+    _spine_depth(). From there out to RECESS_CHAMFER_ROUND_OUT outside the rim
+    it is the rim chamfer, _rim_section(), on the section through the nearest
+    rim point. That section starts CHAMFER_RIM_LIFT above the face with the
+    face's slope, so the floor crosses the face a little inside that start.
 
-    A tip is only microns deep, and its section is the loft's end cap. Left at
-    that depth, the cap cuts a step wall microns high into the face. Where the
-    second dish's tip reaches the IR end roll, the face slopes steeply in y,
-    and that wall meshed torn. With the tip lifted, the ruled faces from the
-    station before it cross the face instead, as the rim faces do."""
+    Further out the floor is air. It rises from the face on a parabola of
+    CUT_RAMP, and between CUT_BLEND_START and CUT_BLEND_END it goes over to a
+    flat CUT_FLAT_RISE above the crown. The field has no step and no crease
+    anywhere, so one spline can follow it."""
     spine = recess_spine(y)
-    width = max(spine.width, SECTION_MIN_WIDTH)
-    cx = centerline_x()
-    us = _profile_u()
-    points = []
-    for i, u in enumerate(us):
-        px = cx + u * width
-        face = face_z(px, y)
-        depth = _spine_depth(spine, px, y)
-        lifted = tip or i in (0, len(us) - 1) or depth <= 0.0
-        points.append((px, face + RIM_LIFT if lifted else face - depth))
-    return points
+    s, px, py, nx, ny = _rim_signed(spine, x, y)
+    width, out = params.RECESS_CHAMFER_W, params.RECESS_CHAMFER_ROUND_OUT
+    if s >= width:
+        return face_z(x, y) - _spine_depth(spine, x, y, 0.0)
+    if s > -out:
+        return _rim_section(px, py, nx, ny)(s)
+    e = -s - out
+    flat = SHELL_FRONT + CUT_FLAT_RISE
+    if e >= CUT_BLEND_END:
+        return flat
+    near = face_z(x, y) + CHAMFER_RIM_LIFT + CUT_RAMP * e * e / 2
+    t = min(max((e - CUT_BLEND_START) / (CUT_BLEND_END - CUT_BLEND_START), 0.0), 1.0)
+    return near + t * t * t * (t * (6 * t - 15) + 10) * (flat - near)
+
+
+@functools.cache
+def _recess_grid():
+    """(xs, ys, heights): _cut_floor() on a grid of RECESS_GRID, heights[i][j]
+    at (xs[i], ys[j]). The grid reaches CUT_PAD past the flat floor's start on
+    every side of the rim."""
+    import numpy as np
+
+    if params.RECESS_CHAMFER_W <= 0.0:
+        raise ValueError("RECESS_CHAMFER_W is zero, and the recess needs its rim chamfer")
+    if CUT_BLEND_END > params.KEYPAD_EDGE_MARGIN - params.RECESS_CHAMFER_ROUND_OUT:
+        raise ValueError(
+            "the recess cutter's floor still follows the face at a side wall: "
+            "CUT_BLEND_END is more than KEYPAD_EDGE_MARGIN less "
+            "RECESS_CHAMFER_ROUND_OUT"
+        )
+    step = RECESS_GRID
+    reach = params.RECESS_CHAMFER_ROUND_OUT + CUT_BLEND_END + CUT_PAD
+    y0, y1 = recess_span()
+    nx = math.ceil(2 * (_rim_widest() + reach) / step)
+    ny = math.ceil((y1 - y0 + 2 * reach) / step)
+    xs = centerline_x() - nx * step / 2 + step * np.arange(nx + 1)
+    ys = (y0 + y1) / 2 - ny * step / 2 + step * np.arange(ny + 1)
+    heights = np.array([[_cut_floor(float(x), float(y)) for y in ys] for x in xs])
+    return xs, ys, heights
+
+
+def recess_cut_span():
+    """(x0, x1, y0, y1) of the recess cutter's plan, a rectangle."""
+    xs, ys, _ = _recess_grid()
+    return float(xs[0]), float(xs[-1]), float(ys[0]), float(ys[-1])
 
 
 def recess_floor_min():
-    """(z, x, y) of the lowest point the recess loft is built through.
+    """(z, x, y) of the lowest grid point of the recess cutter's floor.
 
-    The loft is ruled between stations and its sections are polylines, so its
-    lowest point is one of these points. It is not always the deepest dish
-    centre. The face can put a rim point near a side wall lower than any floor
-    under the crown."""
-    stations = recess_stations()
-    return min(
-        (z, x, y)
-        for i, y in enumerate(stations)
-        for x, z in _station_floor(y, tip=i in (0, len(stations) - 1))
-    )
+    It is not always the deepest dish centre. The face can put a point of the
+    chamfer near a side wall lower than any floor under the crown."""
+    xs, ys, heights = _recess_grid()
+    i, j = divmod(int(heights.argmin()), heights.shape[1])
+    return float(heights[i, j]), float(xs[i]), float(ys[j])
 
 
-def _station_section(y, tip=False):
-    """The merged recess's cross-section at one station, as a face in that
-    station's own plane: the floor curve under the recess, carried up the two
-    vertical rim walls and closed across MERGE above the crown.
+@functools.cache
+def _recess_spline():
+    """The cubic spline surface z(x, y) through _recess_grid(), with its fit
+    proven at cell centres, where an interpolant strays most.
 
-    The floor is the dish's own depth field under the built face, with no
-    rim chamfer. The two rim points are held RIM_LIFT above that face.
+    On the surface that the cut leaves, the spline must stand within
+    RECESS_FIT_TOLERANCE of _cut_floor(). Where the field is RECESS_FIT_CLEAR
+    or more above the face, the spline must be above the face too."""
+    from scipy.interpolate import RectBivariateSpline
 
-    The floor's points sit where the floor turns, not at even steps in x. See
-    _profile_u().
-    """
-    points = _station_floor(y, tip)
-    top = SHELL_FRONT + MERGE
-    points += [(points[-1][0], top), (points[0][0], top)]
-    return Face(Wire.make_polygon([(x, y, z) for x, z in points], close=True))
+    xs, ys, heights = _recess_grid()
+    spline = RectBivariateSpline(xs, ys, heights, kx=3, ky=3, s=0)
+    step, stride = RECESS_GRID, RECESS_FIT_STRIDE
+    for x in xs[stride // 2 : -1 : stride] + step / 2:
+        for y in ys[stride // 2 : -1 : stride] + step / 2:
+            x, y = float(x), float(y)
+            want, got, face = _cut_floor(x, y), float(spline.ev(x, y)), face_z(x, y)
+            if want < face and abs(got - want) > RECESS_FIT_TOLERANCE:
+                raise ValueError(
+                    f"the recess spline strays {got - want:+.4f} from its field "
+                    f"at ({x:.2f}, {y:.2f}), more than RECESS_FIT_TOLERANCE "
+                    f"{RECESS_FIT_TOLERANCE}"
+                )
+            if want >= face + RECESS_FIT_CLEAR and got <= face:
+                raise ValueError(
+                    f"the recess spline dips under the face outside the rim at "
+                    f"({x:.2f}, {y:.2f})"
+                )
+    return spline
 
 
 @cache.solid
 def keypad_recess():
-    """The whole front-face recess as the one solid the shell cuts: a smooth
-    loft along y through recess_stations()' cross-sections.
+    """The whole front-face recess as the one solid the shell cuts: the dish
+    and its rim chamfer under one smooth floor.
 
-    One cut, not five. The three basins and the two joins are one C1 depth
-    field (recess_spine()), and the region it covers is a single column along
-    y, one interval in x per station, so a loft along that column reproduces
-    the field with a single wall surface and no seam in it anywhere. Fusing
-    five lofts would have left a tangent-continuous surface with four edges
-    across it, and the merge exists precisely so there are none.
+    The floor is one cubic B-spline surface, z over (x, y), through
+    _cut_floor() on the grid of _recess_grid(). The three basins, the two
+    joins and the rim chamfer are one C1 field, so the surface has no crease
+    and no facet anywhere. The cut therefore leaves a smooth face in the STEP
+    and in the STL.
 
-    ruled=True, and it has to be. A fitted loft is the obvious choice on a
-    surface whose whole point is that it has no creases, and it worked until the
-    wheel basin took its own exponent: fitting a spline in y through this many
-    sections is unstable, and the parameter change was enough to tip it over
-    into diverging outright, returning a solid of negative volume spread over
-    half a metre. The stations are what carry the fidelity in y instead.
-    recess_stations() adds them until no two neighbouring patches differ in
-    normal by more than FACET_ANGLE, so the faceting does not show near the
-    rims. The other axis is a polyline already (KEYPAD_PROFILE_POINTS), so this
-    makes the surface a fine polygonal approximation in both directions rather
-    than one, which is the honest description of what it always was.
+    The floor was a ruled loft through polyline sections, with the chamfer as
+    planar triangles. Both were polygonal by construction, and a print showed
+    the facets round the keys. A fitted loft through that many sections
+    diverged, see recess_solid_sane() in checks/keypad.py. A spline that
+    interpolates a height field on a grid has no such failure, because each
+    pole depends only on the grid points near it.
 
-    Every station carries the same points at the same _profile_u(), so the
-    loft has a vertex to match at each and nothing to guess.
+    The floor is built in patches of RECESS_PATCH_SPANS, as face_body() is.
+    Four plane walls on the grid's boundary carry it up to a flat top MERGE
+    above the crown. Outside the rim the floor is above the face, so only the
+    recess is cut."""
+    spline = _recess_spline()
+    u_knots, v_knots, flat = spline.tck[:3]
+    heights = flat.reshape(len(u_knots) - 4, len(v_knots) - 4)
+    patches = _height_field_patches(u_knots, v_knots, heights, RECESS_PATCH_SPANS)
+    x0, x1, y0, y1 = recess_cut_span()
+    top = SHELL_FRONT + MERGE
 
-    backform.py gave up a fitted loft for the same underlying reason, where it
-    overshot its sections rather than diverging. Treat one through many sections
-    as suspect in this model.
-    """
-    stations = recess_stations()
-    last = len(stations) - 1
-    return loft(
-        [_station_section(y, i in (0, last)) for i, y in enumerate(stations)],
-        ruled=True,
+    def on(edge, axis, value):
+        return all(
+            abs(getattr(p, axis) - value) < 1e-7
+            for p in (edge @ 0, edge @ 0.5, edge @ 1)
+        )
+
+    walls = []
+    for axis, value in (("X", x0), ("X", x1), ("Y", y0), ("Y", y1)):
+        edges = [e for patch in patches for e in patch.edges() if on(e, axis, value)]
+        ends = sorted(
+            (p for e in edges for p in (e @ 0, e @ 1)), key=lambda p: (p.X, p.Y)
+        )
+        a, b = ends[0], ends[-1]
+        walls.append(
+            Face(
+                Wire(
+                    [
+                        *edges,
+                        Edge.make_line(b, (b.X, b.Y, top)),
+                        Edge.make_line((b.X, b.Y, top), (a.X, a.Y, top)),
+                        Edge.make_line((a.X, a.Y, top), a),
+                    ]
+                )
+            )
+        )
+    lid = Face(
+        Wire.make_polygon(
+            [(x0, y0, top), (x1, y0, top), (x1, y1, top), (x0, y1, top)], close=True
+        )
     )
+    recess = Solid(Shell([*patches, *walls, lid]))
+    if not recess.is_valid or recess.volume <= 0.0:
+        raise ValueError("the recess cutter did not close into a valid solid")
+    return recess
 
 
 def recess_outline():
@@ -1310,176 +1421,36 @@ def keypad_outline_groove():
     return Pos(0, 0, FDM_FACE - params.FDM_OUTLINE_DEPTH) * groove
 
 
-CHAMFER_POINT_GAP = 0.25
-"""Longest edge, in mm, on each ring of the chamfer cutter. The floor triangles
-follow the chamfer linearly between the points."""
-
-CHAMFER_SKIRT = 0.05
-"""How far outside the outline the chamfer cutter's floor reaches, rising
-RIM_LIFT above the face there. The floor then crosses the face at the outline
-at an angle, so the rim crease is on the outline and no sliver of wall is
-left at the rim. The face outside the outline is not cut."""
-
 CHAMFER_RIM_LIFT = 0.001
-"""How far above the face the chamfer cutter's floor sits on the outline.
+"""How far above the face the rim chamfer's section starts,
+RECESS_CHAMFER_ROUND_OUT outside the rim.
 
-The face is convex upward, so between two outline points it stands up to
-0.0001 above the straight edge that joins them. On the face itself, the
-skirt dips under the face along those edges and leaves lens-shaped slivers,
-and then the cut fails without an error and leaves the face whole. With
-this lift the skirt stays above the face. The chamfer then crosses the face
-less than 0.01 inside the outline."""
+The round leaves the face with the face's own slope. A cutter floor that
+starts on the face itself is tangent to the face all the way round, and the
+cut then fails without an error and leaves the face whole. With this lift the
+floor crosses the face at an angle, less than 0.1 inside the round's start,
+and it stands above the face everywhere outside that line."""
 
 CHAMFER_SLOPE_STEP = 0.005
-"""Step, in mm along the inward normal, of the difference that reads the
-face's slope at the outline for the top round."""
-
-CHAMFER_ROUND_RINGS = 12
-"""Rings of each round of the rim chamfer. The top round's rings run from its
-first ring to its end. Each facet of the top round turns less than 5 degrees.
-The largest turn is where the first facet meets the second, so more rings do
-little there."""
-
-CHAMFER_ROUND_GAP = 0.002
-"""How far under the face the top round's first ring sits in each section.
-
-The round leaves the face with the face's own slope, so near its start it
-stays within the face's 0.0001 chord bulge. A ring of points there leaves
-slivers, and the shell cut then fails without an error and leaves the front
-whole. The first ring sits where the round is this far under the face. The
-facet from the round's start to it crosses the face at 0.4 to 1.6 degrees,
-and it stands less than 0.001 off the round."""
-
-CHAMFER_SEAM_LIFT = 0.001
-"""How far above the dish the chamfer cutter's floor crosses the clip wall.
-
-The loft is clipped by a prism on the chamfer's inner ring, so the clip has a
-vertical wall there. If the cutter's own inner wall or floor edge stands on
-the same points, the fuse or the shell cut fails, and at a 1.0 chamfer the
-front lost the whole recess. The cutter's floor therefore crosses the clip
-wall at this height, and the chamfer ends in a step this tall. The step is
-far under a print layer."""
-
-CHAMFER_SEAM_REACH = 0.004
-"""How far past the inner ring the straight chamfer of the cutter's floor
-runs, CHAMFER_SEAM_LIFT above the dish. Its points are staggered half a
-point gap from the inner ring's points. If a floor edge crossed the clip wall
-on one of the wall's vertical edges, the mesh would get zero-area triangles
-along the seam."""
-
-CHAMFER_OVERLAP = 0.1
-"""How far past the inner ring the chamfer cutter reaches over the dish. Its
-floor rises from CHAMFER_SEAM_REACH to CHAMFER_OVERLAP_RISE above the dish,
-so it does not touch the dish floor, and its inner wall stands inside the
-clipped loft."""
-
-CHAMFER_OVERLAP_RISE = 0.05
-"""Height of the chamfer cutter's floor above the dish at its inner wall."""
-
-CHAMFER_TOP_RISE = 0.5
-"""How far the chamfer cutter's top stands above the loft's top, so that the
-two tops are not coplanar."""
+"""Step, in mm along the inward normal, of the differences that read the
+face's slope at the top round's start and the dish's slope at the chamfer's
+inner edge."""
 
 
-def _segment_foot(segment, x, y):
-    """(distance, px, py, s) from (x, y) to its nearest point on one outline
-    segment, s the arc length of that point along the outline."""
-    ax, ay, bx, by, s, length = segment
-    dx, dy = bx - ax, by - ay
-    t = ((x - ax) * dx + (y - ay) * dy) / (length * length) if length > 0 else 0.0
-    t = min(max(t, 0.0), 1.0)
-    px, py = ax + t * dx, ay + t * dy
-    return math.hypot(x - px, y - py), px, py, s + t * length
-
-
-@functools.cache
-def _outline_segments():
-    """((ax, ay, bx, by, s, length), ...) round the outline polygon, with s the
-    arc length at each segment's start."""
-    points = _outline_points()
-    out, s = [], 0.0
-    for (ax, ay), (bx, by) in zip(points, points[1:] + points[:1]):
-        length = math.hypot(bx - ax, by - ay)
-        out.append((ax, ay, bx, by, s, length))
-        s += length
-    return tuple(out)
-
-
-def _offset_ring(amount, z_at, phase=0.0):
-    """[(x, y, z, s)] the true 2D offset of the outline by `amount`, out when
-    positive, each edge cut to CHAMFER_POINT_GAP, counter-clockwise and
-    starting at its least s. z is z_at(x, y, px, py) with (px, py) the nearest
-    outline point, and s is that point's arc length. A phase of 0.5 puts each
-    point half a step along its edge."""
-    faces = offset(recess_outline(), amount=amount, kind=Kind.ARC).faces()
-    if len(faces) != 1 or faces[0].inner_wires():
-        raise ValueError(
-            f"the outline offset {amount:.2f} is not one simple loop, so "
-            "RECESS_CHAMFER_W is too wide for the recess"
-        )
-    plan = []
-    for edge in faces[0].outer_wire().order_edges():
-        count = max(1, math.ceil(edge.length / CHAMFER_POINT_GAP))
-        for i in range(count):
-            point = edge.position_at((i + phase) / count)
-            if not plan or math.dist(plan[-1], (point.X, point.Y)) > 1e-6:
-                plan.append((point.X, point.Y))
-    if math.dist(plan[0], plan[-1]) <= 1e-6:
-        plan.pop()
-    area = sum(
-        ax * by - bx * ay for (ax, ay), (bx, by) in zip(plan, plan[1:] + plan[:1])
-    )
-    if area < 0.0:
-        plan.reverse()
-    segments = _outline_segments()
-    ring = []
-    for x, y in plan:
-        _, px, py, s = min(_segment_foot(segment, x, y) for segment in segments)
-        ring.append((x, y, z_at(x, y, px, py), s))
-    start = min(range(len(ring)), key=lambda i: ring[i][3])
-    ring = ring[start:] + ring[:start]
-    for a, b in zip(ring, ring[1:]):
-        if b[3] < a[3] - 1e-9:
-            raise ValueError(
-                f"the outline offset {amount:.2f} turns back along the outline "
-                f"near ({b[0]:.2f}, {b[1]:.2f})"
-            )
-    return ring
-
-
-@functools.lru_cache(maxsize=None)
-def _station_points(i):
-    """The loft's floor points at station i, as _station_floor() gives them."""
-    stations = recess_stations()
-    return _station_floor(stations[i], tip=i in (0, len(stations) - 1))
-
-
-def _loft_z(x, y):
-    """The z of the built loft's floor over (x, y). Each loft face is ruled
-    between the same edge of two neighbouring stations, so at a given y it is
-    a straight line between the two stations' points, and x places the point
-    on it."""
-    stations = recess_stations()
-    i = min(max(bisect.bisect_right(stations, y) - 1, 0), len(stations) - 2)
-    v = (y - stations[i]) / (stations[i + 1] - stations[i])
-    a, b = _station_points(i), _station_points(i + 1)
-    for (ax0, az0), (ax1, az1), (bx0, bz0), (bx1, bz1) in zip(a, a[1:], b, b[1:]):
-        x0, x1 = ax0 + v * (bx0 - ax0), ax1 + v * (bx1 - ax1)
-        if x0 <= x <= x1 and x1 > x0:
-            u = (x - x0) / (x1 - x0)
-            z0, z1 = az0 + v * (bz0 - az0), az1 + v * (bz1 - az1)
-            return z0 + u * (z1 - z0)
-    raise ValueError(f"({x:.2f}, {y:.2f}) is not over the recess loft's floor")
+def _dish_z(x, y):
+    """z of the dish floor over (x, y), with no rim chamfer and no depth
+    cutoff: the face itself on and outside the rim."""
+    return face_z(x, y) - _spine_depth(recess_spine(y), x, y, 0.0)
 
 
 def _rim_section(px, py, nx, ny):
-    """z(t), the rim chamfer's section at t in from outline point (px, py)
-    along the inward normal (nx, ny). t is negative outside the outline.
+    """z(t), the rim chamfer's section at t in from rim point (px, py)
+    along the inward normal (nx, ny). t is negative outside the rim.
 
     The top round is a parabola from RECESS_CHAMFER_ROUND_OUT outside the
-    outline, where it leaves the face with the face's slope, to
+    rim, where it leaves the face with the face's slope, to
     RECESS_CHAMFER_ROUND_W inside it. For RECESS_CHAMFER_INNER_ROUND_W before
-    RECESS_CHAMFER_W it is a second parabola that meets the loft's floor there
+    RECESS_CHAMFER_W it is a second parabola that meets the dish floor there
     with the floor's slope. Between them it is straight, tangent to both. If
     the two rounds fill the width, the section is one S-curve. Past
     RECESS_CHAMFER_W it runs on, tangent. The start point stands
@@ -1496,9 +1467,9 @@ def _rim_section(px, py, nx, ny):
     step = CHAMFER_SLOPE_STEP
     sx, sy = px - out * nx, py - out * ny
     z0 = face_z(sx, sy) + CHAMFER_RIM_LIFT
-    zw = _loft_z(px + width * nx, py + width * ny)
+    zw = _dish_z(px + width * nx, py + width * ny)
     face_slope = (face_z(sx + step * nx, sy + step * ny) - face_z(sx, sy)) / step
-    dish = _loft_z(px + (width + step) * nx, py + (width + step) * ny)
+    dish = _dish_z(px + (width + step) * nx, py + (width + step) * ny)
     dish_slope = (dish - zw) / step
     span, reach = width + out, top + out
     slope = (zw - z0 - dish_slope * inner / 2 - face_slope * reach / 2) / (
@@ -1520,238 +1491,15 @@ def _rim_section(px, py, nx, ny):
     return z
 
 
-def _round_rings(base):
-    """(start, rings): the ring where the top round leaves the face, and the
-    rings of the two rounds, each a list of (x, y, z, s) with one point for
-    each outline point in `base`.
-
-    Each section marches along its own normal from its outline point. The
-    start ring is RECESS_CHAMFER_ROUND_OUT outside the outline. The top
-    round's CHAMFER_ROUND_RINGS rings run from where it is CHAMFER_ROUND_GAP
-    under the face to RECESS_CHAMFER_ROUND_W in. The inner round's rings start
-    RECESS_CHAMFER_INNER_ROUND_W before RECESS_CHAMFER_W, or one step after
-    the top round's last ring if that is the same place, and stop one step
-    short of RECESS_CHAMFER_W. s is the outline point's own s."""
-    width, out = params.RECESS_CHAMFER_W, params.RECESS_CHAMFER_ROUND_OUT
-    top, inner = params.RECESS_CHAMFER_ROUND_W, params.RECESS_CHAMFER_INNER_ROUND_W
-    steps = CHAMFER_ROUND_RINGS
-    inner_ts = []
-    if inner > 0.0:
-        begin = width - inner
-        first = 0 if begin > top + 1e-9 else 1
-        inner_ts = [begin + inner * j / steps for j in range(first, steps)]
-    rounded = top + out > 0.0
-    start = []
-    rings = [[] for _ in range((steps if rounded else 0) + len(inner_ts))]
-    count = len(base)
-    for i, (px, py, s) in enumerate(base):
-        ax, ay, _ = base[i - 1]
-        bx, by, _ = base[(i + 1) % count]
-        length = math.hypot(bx - ax, by - ay)
-        nx, ny = (ay - by) / length, (bx - ax) / length
-        section = _rim_section(px, py, nx, ny)
-        start.append((px - out * nx, py - out * ny, section(-out), s))
-        ts = []
-        if rounded:
-
-            def under(t):
-                return face_z(px + t * nx, py + t * ny) - section(t)
-
-            if under(top) < CHAMFER_ROUND_GAP:
-                raise ValueError(
-                    f"the top round ends less than {CHAMFER_ROUND_GAP} under "
-                    f"the face near ({px:.2f}, {py:.2f}), so "
-                    "RECESS_CHAMFER_ROUND_W is too narrow"
-                )
-            lo, hi = -out, top
-            for _ in range(30):
-                mid = (lo + hi) / 2
-                lo, hi = (lo, mid) if under(mid) >= CHAMFER_ROUND_GAP else (mid, hi)
-            ts = [hi + (top - hi) * j / (steps - 1) for j in range(steps)]
-        for ring, t in zip(rings, ts + inner_ts):
-            ring.append((px + t * nx, py + t * ny, section(t), s))
-    return start, rings
-
-
-@functools.cache
-def _chamfer_rings():
-    """(outer, rounds, inner, skirt), the rings of the chamfer's floor, each a
-    list of (x, y, z, s), counter-clockwise from the same place.
-
-    The outer ring is where the top round leaves the face, CHAMFER_RIM_LIFT
-    above it, RECESS_CHAMFER_ROUND_OUT outside the outline polygon, one point
-    for each outline point at CHAMFER_POINT_GAP. rounds are _round_rings().
-    The inner ring is the true 2D offset of the outline RECESS_CHAMFER_W in,
-    on the loft's own floor, so the chamfer meets the dish there. The skirt is
-    the offset CHAMFER_SKIRT past the outer ring, RIM_LIFT above the face
-    there and at the outer ring. s is the arc length of each point's nearest
-    outline point."""
-    base = []
-    for ax, ay, bx, by, s, length in _outline_segments():
-        count = max(1, math.ceil(length / CHAMFER_POINT_GAP))
-        for i in range(count):
-            t = i / count
-            base.append((ax + t * (bx - ax), ay + t * (by - ay), s + t * length))
-    outer, rounds = _round_rings(base)
-    inner = _offset_ring(
-        -params.RECESS_CHAMFER_W, lambda x, y, px, py: _loft_z(x, y)
-    )
-    out = params.RECESS_CHAMFER_ROUND_OUT
-    reach = out + CHAMFER_SKIRT
-
-    def skirt_z(x, y, px, py):
-        sx, sy = px + (x - px) * out / reach, py + (y - py) * out / reach
-        return max(face_z(x, y), face_z(sx, sy)) + RIM_LIFT
-
-    return outer, rounds, inner, _offset_ring(reach, skirt_z)
-
-
-def _strip(outer, inner):
-    """[(a, b, c)] the triangles between two rings, outer around inner.
-
-    The two rings advance together in s, one point at a time on whichever ring
-    is behind, so each triangle spans one ring edge and one point of the
-    other ring, and every triangle is planar. Each must turn counter-clockwise
-    in plan, or the strip has folded over itself."""
-    total = sum(segment[5] for segment in _outline_segments())
-    n_out, n_in = len(outer), len(inner)
-    i = j = 0
-    triangles = []
-    while i < n_out or j < n_in:
-        s_out = outer[i + 1][3] if i + 1 < n_out else total + outer[0][3]
-        s_in = inner[j + 1][3] if j + 1 < n_in else total + inner[0][3]
-        if i < n_out and (j >= n_in or s_out <= s_in):
-            triangles.append((outer[i], outer[(i + 1) % n_out], inner[j % n_in]))
-            i += 1
-        else:
-            triangles.append((outer[i % n_out], inner[(j + 1) % n_in], inner[j]))
-            j += 1
-    for a, b, c in triangles:
-        turn = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-        if turn <= 0.0:
-            raise ValueError(
-                f"the chamfer floor folds near ({a[0]:.2f}, {a[1]:.2f}): its "
-                "rings do not advance together"
-            )
-    return triangles
-
-
-def _index_strip(outer, inner):
-    """[(a, b, c)] the triangles between two rings with one point each for the
-    same outline points, two triangles between each pair of neighbours. Each
-    must turn counter-clockwise in plan, or the strip has folded."""
-    count = len(outer)
-    triangles = []
-    for i in range(count):
-        k = (i + 1) % count
-        triangles.append((outer[i], outer[k], inner[i]))
-        triangles.append((outer[k], inner[k], inner[i]))
-    for a, b, c in triangles:
-        turn = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-        if turn <= 0.0:
-            raise ValueError(
-                f"the rim chamfer's rounds fold near ({a[0]:.2f}, {a[1]:.2f}): "
-                "they reach too far in for the outline's curves"
-            )
-    return triangles
-
-
-def _rim_floor(outer, rounds, last):
-    """The floor triangles from the outer ring through the top round's rings
-    to the ring `last`."""
-    rings = [outer, *rounds]
-    triangles = []
-    for a, b in zip(rings, rings[1:]):
-        triangles += _index_strip(a, b)
-    return triangles + _strip(rings[-1], last)
-
-
-@functools.cache
-def _chamfer_floor():
-    """The chamfer's own triangles, from the outline through the top round to
-    the inner ring."""
-    outer, rounds, inner, _ = _chamfer_rings()
-    return tuple(_rim_floor(outer, rounds, inner))
-
-
-def _polygon_face(points):
-    return Face(Wire.make_polygon([p[:3] for p in points], close=True))
-
-
-def _seam_z(x, y, px, py):
-    """z of the chamfer cutter's floor just past the inner ring: the straight
-    chamfer run on, or the dish if that is higher, CHAMFER_SEAM_LIFT up."""
-    t = math.hypot(x - px, y - py)
-    section = _rim_section(px, py, (x - px) / t, (y - py) / t)
-    return max(section(t), _loft_z(x, y)) + CHAMFER_SEAM_LIFT
-
-
-@cache.solid
-def keypad_chamfer():
-    """The rim chamfer cutter: the column over the strip from the skirt to
-    CHAMFER_OVERLAP past the chamfer's inner ring, from its floor up to
-    CHAMFER_TOP_RISE over the loft's top.
-
-    Outside the outline the floor is the skirt strip, which stays above the
-    face. From the outline it is the rim section, as _chamfer_floor() has it,
-    but it runs on past the inner ring to the seam ring and crosses the clip
-    wall CHAMFER_SEAM_LIFT above the dish. The floor then rises clear of the dish
-    to the inner wall. Both walls are vertical and the top is flat. Raises
-    when RECESS_CHAMFER_W is zero."""
-    if params.RECESS_CHAMFER_W <= 0.0:
-        raise ValueError("RECESS_CHAMFER_W is zero, so there is no chamfer")
-    outer, rounds, _, skirt = _chamfer_rings()
-    seam = _offset_ring(
-        -(params.RECESS_CHAMFER_W + CHAMFER_SEAM_REACH), _seam_z, phase=0.5
-    )
-    wall = _offset_ring(
-        -(params.RECESS_CHAMFER_W + CHAMFER_OVERLAP),
-        lambda x, y, px, py: _loft_z(x, y) + CHAMFER_OVERLAP_RISE,
-    )
-    top = SHELL_FRONT + MERGE + CHAMFER_TOP_RISE
-    floor = [*_strip(skirt, outer), *_rim_floor(outer, rounds, seam)]
-    faces = [_polygon_face(t) for t in (*floor, *_strip(seam, wall))]
-    for ring in (skirt, wall):
-        for a, b in zip(ring, ring[1:] + ring[:1]):
-            faces.append(
-                _polygon_face([a, b, (b[0], b[1], top), (a[0], a[1], top)])
-            )
-    faces.append(
-        Face(
-            Wire.make_polygon([(p[0], p[1], top) for p in skirt], close=True),
-            [Wire.make_polygon([(p[0], p[1], top) for p in wall], close=True)],
-        )
-    )
-    chamfer = Solid(Shell(faces))
-    if not chamfer.is_valid or chamfer.volume <= 0.0:
-        raise ValueError("the chamfer cutter did not close into a valid solid")
-    return chamfer
-
-
-def _chamfer_prism():
-    """The column over the chamfer's inner ring, through the whole height of
-    the recess loft. The chamfer cutter's floor crosses its walls."""
-    _, _, inner, _ = _chamfer_rings()
-    box = keypad_recess().bounding_box()
-    z0, z1 = box.min.Z - 1.0, box.max.Z + 1.0
-    base = Face(Wire.make_polygon([(p[0], p[1], z0) for p in inner], close=True))
-    return extrude(base, amount=z1 - z0, dir=(0, 0, 1))
-
-
-@cache.solid
 def keypad_recess_cut():
-    """What the recessed front cuts for its recess: the loft, keypad_recess(),
-    kept inside the chamfer's inner ring, fused with the rim chamfer cutter,
-    keypad_chamfer().
+    """What the recessed front cuts for its recess: keypad_recess(), the dish
+    and the rim chamfer in one solid.
 
-    Between the outline and that ring the surface is the chamfer: the top
-    round from the face, any straight section, and the inner round into the
-    dish floor (_rim_section()). Inside
-    the ring the dish does not change, and neither do the loft and the
-    outline. With RECESS_CHAMFER_W at zero it is the loft alone."""
-    if params.RECESS_CHAMFER_W <= 0.0:
-        return keypad_recess()
-    return _fuse(_isect(keypad_recess(), _chamfer_prism()), keypad_chamfer())
+    Between RECESS_CHAMFER_ROUND_OUT outside the rim and RECESS_CHAMFER_W
+    inside it, the surface is the chamfer: the top round from the face, any
+    straight section, and the inner round into the dish floor
+    (_rim_section()). Inside that it is the dish."""
+    return keypad_recess()
 
 
 def outline_length():
@@ -2147,7 +1895,7 @@ def fdm_mark_faces(ref, blank=None):
     """Planar marks fitted to the flat face of an integrated keytop."""
     if blank is None:
         blank = fdm_keycap(ref, legend=False)
-    return keytop_mark_faces(ref, blank)
+    return keytop_mark_faces(ref, blank, pad=True)
 
 
 def fdm_legend_solids(ref, blank=None, legend_depth=None):

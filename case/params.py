@@ -195,7 +195,7 @@ sized off BOARD_FIT, so it passes a thicker skirt's inner face by only 0.1.
 The IR end skirt's flex also sets how the catches close, and this extra wall
 makes that skirt about 1.59 times stiffer. The grip end has no catches,
 because one screw closes it."""
-SIDE_SKIRT_THICKEN_RUN = 0.30
+SIDE_SKIRT_THICKEN_RUN = 0.24
 """Length along each long side over which the stiffener tapers from its full
 thickness to the plain board fit at the IR corner tangent. The IR corner arcs
 keep the plain fit. The grip end has no taper, because the stiffener runs round
@@ -225,10 +225,10 @@ below, so the fab pass reads it as a wall and it must clear the process
 minimum. It was 0.6 while the band had no room for more."""
 SIDE_CATCH_R = 0.45
 """Round the pocket corners to avoid sharp stress risers in the printed skirt."""
-SIDE_CATCH_POCKET_DEPTH = 0.40
+SIDE_CATCH_POCKET_DEPTH = 0.45
 """Depth of the blind cut from the skirt's outer face.
 
-The detent tip stops 0.20 mm short of the floor. The wall behind the floor
+The detent tip stops 0.25 mm short of the floor. The wall behind the floor
 has thickness SIDE_CATCH_WALL_MIN."""
 SIDE_CATCH_POCKET_CHAMFER = 0.15
 """Inset of the pocket's rounded inner profile from its outer mouth. The
@@ -258,7 +258,7 @@ the seam."""
 SIDE_CATCH_LAND_H = 0.1
 """Short full-depth land at the tip of each detent. Both flanks ramp away from
 it, so the shell can be opened and closed for service."""
-SIDE_CATCH_FIT = 0.20
+SIDE_CATCH_FIT = 0.25
 """Inset of each detent's two lengthwise ends from the ends of the pocket's
 straight lower lip. Past those ends the lip curls up into the rounded pocket
 ends and buries the tip, which is a hard stop. It is also the minimum
@@ -277,7 +277,7 @@ Each lead-in uses the full exposed height of its cut, not this value, to remove
 small steps. Zero disables all skirt lead-ins."""
 SKIRT_LEAD_ANGLE = 65.0
 """Lead-in angle in degrees from the flat skirt bottom along Y. A shallow angle reduces contact during assembly."""
-SKIRT_LEAD_FIT = 0.20
+SKIRT_LEAD_FIT = 0.25
 """Extra Y clearance at every front-skirt lead-in on both long sides.
 
 The flat strip before the ramp gives the skirt room to pass each ledge."""
@@ -314,7 +314,7 @@ the top of the detent. So the lead-in is steeper. It is 40.2 degrees off the
 closing direction, against 35.5 degrees with no land. The front needs about 18%
 more push to close. Below 0.8, a thin band stays on the nose. The land must stay
 under CATCH_H less two CATCH_FIT, or no slope is left."""
-CATCH_FIT = 0.20
+CATCH_FIT = 0.25
 CATCH_EMITTER_CLEAR = 2.5
 """Wall kept between the +x window and D1's emitter bore in the same end face.
 
@@ -379,8 +379,12 @@ that bending section and on the web's neck to the skirt.
 The board grip tangents and the complete module envelope limit the actual block width.
 The side tie stays at web height. The built-shell checks hold the neck,
 thread cover, end rounds, and clearance to J1."""
-END_SCREW_BLOCK_GAP = 0.5
+END_SCREW_BLOCK_GAP = 0.65
 """How far the block's own -Y face stands off the back's inner end wall.
+
+At the selected grip corner the back's inner blend curves in from that wall
+toward the block. This gap keeps PCBWAY_ASSEMBLY_CLEARANCE between the block
+and the blend. A gap of 0.5 left 0.15 there.
 
 Its own number rather than SKIRT_FIT, which is what this was and is too little
 for it. SKIRT_FIT is the gap between two faces that are meant to slide past one
@@ -388,7 +392,7 @@ another and are held in register by the lap all round them. The block is held
 by nothing: it hangs off the skirt on one web, deep inside the cavity, aimed
 straight at a wall the fold brings up to meet it. If it lands, it is a hard
 stop between the two shells and the whole case bows out at that end, which is
-what a printed one did. The gap is 0.2 more than SKIRT_FIT. A smaller gap
+what a printed one did. A smaller gap
 brings the pilot closer to where the ramp starts, and this lets the screw sit
 higher."""
 END_SCREW_BLOCK_D = 4.3
@@ -944,12 +948,12 @@ So the gap is deliberate: at rest nothing touches, and the feet come into play
 only if the bond lets go. Then the ring drops this far and stops, instead of
 dropping onto the ENC1 flange. The board reads a little lower than BOARD_TOP in
 the STEP assembly, so the built gap is a little larger than this."""
-RING_INSERT_FACE_FIT = 0.20
+RING_INSERT_FACE_FIT = 0.25
 """Radial clearance from the separate ring insert to the front shell bore.
 
 The same clearance applies around the full joint. Adhesive holds the insert
 flush with the front face."""
-RING_FLANGE_OVERLAP = 1.00
+RING_FLANGE_OVERLAP = 1.05
 """Radial overlap beyond the face bore. The flange blocks view of the PCB.
 
 The flange lip stands this value plus RING_INSERT_FACE_FIT past the band's
@@ -1084,7 +1088,7 @@ inward, so this is the one real wall the dome ring has.
 
 This value is the PCBWay SLS minimum. It is written out and not read from
 FAB_MIN_WALL, because the insert is an SLS part whatever FAB_PROCESS says."""
-RING_LOBE_FIT = 0.20
+RING_LOBE_FIT = 0.25
 """Clearance between the dome ring and the front shell outside the flange rim.
 
 The flat top of the ring stands this far under the cavity ceiling. A round
@@ -1232,9 +1236,9 @@ shell reading 0.97 normal to that surface, under the PA12 minimum. This value
 carries the reading clear of it."""
 IR_WINDOW_FLANGE = 0.8
 """Interior flange reach past aperture per side: outward retention and adhesive land."""
-IR_WINDOW_FIT = 0.20
+IR_WINDOW_FIT = 0.25
 """Clearance per side around flange in rebate; adhesive fills perimeter gap."""
-IR_WINDOW_PANE_CLEARANCE = 0.20
+IR_WINDOW_PANE_CLEARANCE = 0.25
 """Clearance per side between the optical pane and the aperture."""
 IR_WINDOW_FLANGE_T = 1.05
 """Interior flange thickness. The flange top must stay below the cavity floor, so
@@ -1329,7 +1333,7 @@ QWIIC_CLEARANCE = 0.5
 """Clearance around the Qwiic housing for a plug approach from the left side."""
 QWIIC_CORNER_CHAMFER = 0.3
 """The small corner trim stays within the connector clearance at each corner."""
-QWIIC_SKIRT_CLEARANCE = 0.2
+QWIIC_SKIRT_CLEARANCE = 0.25
 """The hidden front skirt clears the port roof and joins the adjacent support reliefs."""
 QWIIC_KNOCKOUT_T = 1.05
 """The flush cover, just over the PA12 minimum that PCBWay publishes for SLS.
@@ -2126,7 +2130,7 @@ the arrows' ink.
 check.py holds every entry to cutting a real deboss, so a typo'd escape or
 a glyph the font drops cannot ship as a blank cap."""
 
-PCBWAY_ASSEMBLY_CLEARANCE = 0.20
+PCBWAY_ASSEMBLY_CLEARANCE = 0.25
 """Minimum nominal clearance at mating edges on the PCBWay print order."""
 
 FAB_PROCESS = "SLA"

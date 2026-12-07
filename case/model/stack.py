@@ -490,6 +490,67 @@ def _bspline_patches(
     return faces
 
 
+def _height_field_patches(u_knots, v_knots, heights, spans=FACE_PATCH_SPANS):
+    """Faces that cover the cubic B-spline surface z(x, y) with these clamped
+    knot vectors, heights[i][j] the z of pole i along x and pole j along y.
+
+    x and y are the surface's own parameters, so each pole stands at the mean
+    of the three knots inside its span. Each face covers `spans` knot spans in
+    each direction. It is built from the poles of those spans alone, so the
+    cost does not grow with the square of the pole count as it does in
+    _bspline_patches(), which copies the whole surface for each face.
+
+    build123d makes no surface from poles and knots. See _bspline_patches()."""
+    from build123d import Face
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.Geom import Geom_BSplineSurface
+    from OCP.gp import gp_Pnt
+    from OCP.TColgp import TColgp_Array2OfPnt
+    from OCP.TColStd import TColStd_Array1OfInteger, TColStd_Array1OfReal
+
+    u_knots, v_knots = [float(k) for k in u_knots], [float(k) for k in v_knots]
+    xs = [sum(u_knots[i + 1 : i + 4]) / 3 for i in range(len(u_knots) - 4)]
+    ys = [sum(v_knots[j + 1 : j + 4]) / 3 for j in range(len(v_knots) - 4)]
+
+    def runs(knots):
+        count = len(knots) - 7
+        cuts = [*range(0, count, spans), count]
+        return list(zip(cuts, cuts[1:]))
+
+    def local(knots, first, last):
+        values, mults = [], []
+        for k in knots[first : last + 7]:
+            if values and k == values[-1]:
+                mults[-1] += 1
+            else:
+                values.append(k)
+                mults.append(1)
+        ks = TColStd_Array1OfReal(1, len(values))
+        ms = TColStd_Array1OfInteger(1, len(values))
+        for i, (k, m) in enumerate(zip(values, mults)):
+            ks.SetValue(i + 1, k)
+            ms.SetValue(i + 1, m)
+        return ks, ms
+
+    faces = []
+    for i0, i1 in runs(u_knots):
+        uk, um = local(u_knots, i0, i1)
+        for j0, j1 in runs(v_knots):
+            vk, vm = local(v_knots, j0, j1)
+            grid = TColgp_Array2OfPnt(1, i1 - i0 + 3, 1, j1 - j0 + 3)
+            for i in range(i0, i1 + 3):
+                for j in range(j0, j1 + 3):
+                    grid.SetValue(
+                        i - i0 + 1, j - j0 + 1, gp_Pnt(xs[i], ys[j], float(heights[i][j]))
+                    )
+            surface = Geom_BSplineSurface(grid, uk, vk, um, vm, 3, 3)
+            surface.Segment(
+                u_knots[i0 + 3], u_knots[i1 + 3], v_knots[j0 + 3], v_knots[j1 + 3]
+            )
+            faces.append(Face(BRepBuilderAPI_MakeFace(surface, 1e-7).Face()))
+    return faces
+
+
 @functools.cache
 def face_body():
     """The recessed front's outer body before any cut: the exterior plan from

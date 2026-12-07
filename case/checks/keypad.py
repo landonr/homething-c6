@@ -1030,9 +1030,8 @@ rim_chamfer_profile() reads. Under it the readings crowd together."""
 
 CHAMFER_ROUND_TOLERANCE = 0.002
 """Slack between a built reading on either round and face_floor_at(), the
-model's faceted floor. Near its start the top round's first facet runs up to
-0.0075 under the parabola, _rim_section(), where the face itself curves, so
-the readings want the facets. The built rounds stand within 0.00001 of them."""
+model's floor. The built floor is a spline through that field on a grid, and
+it stands under RECESS_FIT_TOLERANCE off it."""
 
 CHAMFER_BEND_TOLERANCE = 0.002
 """Most that the three readings on a straight section can bend, as the
@@ -1058,9 +1057,9 @@ CHAMFER_OUTSIDE = 0.05
 
 CHAMFER_TOLERANCE = 0.005
 """Slack between a built reading on a straight section and face_floor_at().
-The cutter crosses the clip wall CHAMFER_SEAM_LIFT above the dish, so a
-straight section near the inner edge stands up to that much over the model's
-floor."""
+It also covers the reading on the chamfer's inner edge, where this pass takes
+its normal from the polygon of recess_outline() and the model takes it from
+the rim."""
 
 CHAMFER_DEPTH_MIN = 0.03
 """Least depth under the face the built chamfer reaches at its inner edge.
@@ -1070,9 +1069,7 @@ it is only 0.019 to 0.03 deep on that basin's long sides and grip end
 corners, so the roll fails here."""
 
 CHAMFER_DISH_TOLERANCE = 0.01
-"""Slack between the built dish past the chamfer and face_floor_at(). The loft
-is ruled between stations, and at these readings it stands under 0.005 off
-the field."""
+"""Slack between the built dish past the chamfer and face_floor_at()."""
 
 CHAMFER_CROP_GROUPS = 8
 """How many runs of neighbouring stations rim_chamfer_profile() cuts one
@@ -1784,28 +1781,27 @@ def neck_blends_smoothly():
 
 
 SOLID_BOX_TOLERANCE = 0.05
-"""How far the built recess's own bounding box may sit from the extent its field
-says it should have. The plan tips overshoot their outermost station by a hair
-and the loft's own approximation costs less than that, so this is float and
-tessellation slop rather than a design margin."""
+"""How far the built recess cutter's own bounding box may sit from the extent
+its field says it should have. The spline stands under a hundredth off its
+grid, so this is float and tessellation slop and not a design margin."""
 
 
 def recess_solid_sane():
-    """The built recess is the solid its own field describes: one piece, of
-    positive volume, filling the box the spine spans and no more.
+    """The built recess cutter is the solid its own field describes: one
+    piece, of positive volume, filling the box of its grid and no more.
 
-    This is not a design check, it is a guard on the loft. Lofting a spline in y
-    through this many sections was unstable, and when it went it went
+    This is not a design check, it is a guard on the surface. A fitted loft
+    through the recess's sections was unstable, and when it went it went
     spectacularly: a single valid-looking solid of negative volume spread over
     half a metre in every direction, which every arithmetic pass in this file
     still agreed with because the arithmetic was never wrong. What caught it was
     two features at the far end of the case failing for no reason. So the built
-    solid is measured against its own definition before anything else probes it,
-    and the loft is ruled now precisely so this cannot recur quietly.
+    solid is measured against its own definition before anything else probes it.
 
-    The lowest point the field gives is recess_floor_min(), read at the loft's
-    own points. It is not the deepest dish under the crown, because the face
-    can put a rim point near a side wall lower than that.
+    The plan is recess_cut_span(), the rectangle of the grid. The lowest point
+    is recess_floor_min(), read on the grid. It is not the deepest dish under
+    the crown, because the cutter's floor follows the face down toward a side
+    wall before it turns up.
     """
     solid = case.keypad_recess()
     problems = []
@@ -1813,17 +1809,15 @@ def recess_solid_sane():
         problems.append(f"the recess came out as {len(solid.solids())} solids, not one")
     if solid.volume <= 0:
         problems.append(
-            f"the recess has a volume of {solid.volume:.2f}: the loft came out "
+            f"the recess has a volume of {solid.volume:.2f}: the cutter came out "
             "inside out"
         )
-    cx = case.centerline_x()
-    widest = max(r.ax for r in case.keypad_recesses().values())
+    x0, x1, y0, y1 = case.recess_cut_span()
     lowest = case.recess_floor_min()[0]
-    y0, y1 = case.recess_span()
     box = solid.bounding_box()
     for what, got, want in (
-        ("min x", box.min.X, cx - widest),
-        ("max x", box.max.X, cx + widest),
+        ("min x", box.min.X, x0),
+        ("max x", box.max.X, x1),
         ("min y", box.min.Y, y0),
         ("max y", box.max.Y, y1),
         ("min z", box.min.Z, lowest),
@@ -1832,32 +1826,76 @@ def recess_solid_sane():
         if abs(got - want) > SOLID_BOX_TOLERANCE:
             problems.append(
                 f"the recess's {what} is {got:.3f} where its field says "
-                f"{want:.3f}: the loft is not the shape it was built from"
+                f"{want:.3f}: the cutter is not the shape it was built from"
             )
     return problems
+
+
+EDGE_CLEAR_SAMPLES = 60
+"""Rays along each long side that recess_edge_clearance() reads the built
+front with."""
+
+EDGE_CLEAR_INSET = 0.05
+EDGE_CLEAR_CORNER_STEP = 0.25
+EDGE_CLEAR_CORNER_STEPS = 40
+"""How far outside the start of the rim chamfer's top round each of those rays
+stands, toward the side wall."""
 
 
 def recess_edge_clearance(front):
     """The built recess stays clear of the case's exterior side wall, keeping it
     off the wall itself, where the face turns down vertically.
 
-    Measured on the built solid's own bounding box rather than on the
-    superellipse recess_margins() reads, so a cut that came out wider than its
-    own definition, or one built on the wrong centre, is caught here rather
-    than passing on the strength of the arithmetic that produced it. The
-    smoothed loft overshoots its stations by a couple of thousandths in plan,
-    which is what TOLERANCE absorbs here.
+    Measured on the built front and not on the superellipse recess_margins()
+    reads, so a cut that came out wider than its own definition, or one built
+    on the wrong centre, is caught here. The rim stands KEYPAD_EDGE_MARGIN
+    from a side wall at its widest, and the rim chamfer's top round starts
+    RECESS_CHAMFER_ROUND_OUT outside the rim. So a ray down EDGE_CLEAR_INSET
+    outside that start, all along both sides, must land on the uncut face,
+    face_z().
     """
     ex0, ex1 = case.exterior_x_bounds()
-    limit = params.KEYPAD_EDGE_MARGIN
-    box = case.keypad_recess().bounding_box()
-    gap = min(box.min.X - ex0, ex1 - box.max.X)
-    if gap < limit - TOLERANCE:
+    limit = params.KEYPAD_EDGE_MARGIN - params.RECESS_CHAMFER_ROUND_OUT
+    if limit <= EDGE_CLEAR_INSET:
         return [
-            f"the built recess is only {gap:.2f} from the side wall, "
-            f"wants {limit:.2f}"
+            f"the rim chamfer's top round starts {limit:.2f} from the side wall, "
+            "so the recess has no margin to it"
         ]
-    return []
+    y0, y1 = case.recess_span()
+    problems = []
+    for side, x in (
+        ("left", ex0 + limit - EDGE_CLEAR_INSET),
+        ("right", ex1 - limit + EDGE_CLEAR_INSET),
+    ):
+        worst = None
+        for k in range(EDGE_CLEAR_SAMPLES):
+            y = y0 + (y1 - y0) * (k + 0.5) / EDGE_CLEAR_SAMPLES
+            # The case's corners round inside the side wall's line, so the ray
+            # steps toward the centre until it finds the front.
+            inward = 1.0 if side == "left" else -1.0
+            for step in range(EDGE_CLEAR_CORNER_STEPS + 1):
+                at = x + inward * step * EDGE_CLEAR_CORNER_STEP
+                hits = front.find_intersection_points(
+                    Axis((at, y, case.SHELL_FRONT + 1.0), (0, 0, -1))
+                )
+                if hits:
+                    break
+            if not hits:
+                problems.append(
+                    f"a ray down the {side} side at y={y:.2f} finds no front face"
+                )
+                continue
+            cut = case.face_z(at, y) - max(point.Z for point, _normal in hits)
+            if worst is None or cut > worst[0]:
+                worst = (cut, y)
+        if worst is not None and worst[0] > TOLERANCE:
+            problems.append(
+                f"the built recess cuts {worst[0]:.3f} into the face at y="
+                f"{worst[1]:.2f}, {limit - EDGE_CLEAR_INSET:.2f} from the {side} "
+                f"side wall: it is nearer the wall than KEYPAD_EDGE_MARGIN "
+                f"{params.KEYPAD_EDGE_MARGIN:.2f} allows"
+            )
+    return problems
 
 
 KEYTOP_GAP_TOLERANCE = 0.02

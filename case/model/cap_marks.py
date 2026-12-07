@@ -27,8 +27,11 @@ def rounded_mark(radius, sides, angle):
     return [Pos(*(-center)) * face for face in outer.cut(inner).faces()]
 
 
-def _mark_design(ref, spare):
-    """Return a shape builder, its starting size, and its font glyph if any."""
+def _mark_design(ref, spare, pad=False):
+    """Return a shape builder, its starting size, and its font glyph if any.
+
+    `pad` selects the pad artwork for SW2. A printed pad needs wide lands, so
+    its capsule is one filled slot. A rigid cap needs an outline with a counter."""
     if spare:
         return partial(rounded_mark, sides=4, angle=0), params.CAP_GRID_MARK_DIAMOND_R, None
     if ref == "SW5":
@@ -42,7 +45,7 @@ def _mark_design(ref, spare):
         )
     spec, size = legend_entry(ref)
     if ref == "SW2":
-        spec = ("svg", "glyphs/mic-engraving.svg")
+        spec = ("svg", "glyphs/mic-pad.svg" if pad else "glyphs/mic-engraving.svg")
     if ref == "SW7":
         size = params.CAP_GRID_MARK_CIRCLE_SIZE
     elif ref in ("SW1", "SW2", "SW9", "SW11"):
@@ -107,9 +110,9 @@ def safe_area(flat_faces, x, y, ref):
     return areas[0]
 
 
-def fitted_mark(ref, spare, center, area):
+def fitted_mark(ref, spare, center, area, pad=False):
     """Reduce the mark size if necessary and keep its stroke width."""
-    build_mark, size, _ = _mark_design(ref, spare)
+    build_mark, size, _ = _mark_design(ref, spare, pad)
     for step in range(1 if ref == "SW3" else 12):
         marks = [center * face for face in build_mark(size * 0.98**step)]
         if marks and all(
@@ -119,12 +122,12 @@ def fitted_mark(ref, spare, center, area):
     raise ValueError(f"Engraving for {ref} does not fit its {params.CAP_GRID_MARK_CLEARANCE:g} mm inset")
 
 
-def keytop_mark_faces(ref, blank):
+def keytop_mark_faces(ref, blank, pad=False):
     """Fit the artwork to the built keytop and project the marks to XY."""
     x, y = board.components()[ref][:2]
     top = cap_top(ref)
     area = safe_area(flat_faces_at(blank, top), x, y, ref)
-    return fitted_mark(ref, False, Pos(x, y), Pos(0, 0, -top) * area)
+    return fitted_mark(ref, False, Pos(x, y), Pos(0, 0, -top) * area, pad)
 
 
 def mark_cutters(ref, faces, depth=None):

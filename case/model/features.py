@@ -56,7 +56,7 @@ import cache
 import params
 
 from . import caps, cell, front_ledge, hardware, ir, keypad, mic, reset, shells, support, usb, wheel_ring, qwiic
-from .shape import _cut, _slab
+from .shape import _slab
 from .stack import (
     CAVITY_FRONT,
     COUNTERBORE_TOP,
@@ -543,7 +543,6 @@ def _back(runs, obstacles, one_piece=False):
         _entry("emitter_bore", "ir.emitter_bore", "cut", ir.emitter_bore()),
         *(
             [
-                _entry("ir_window_well", "ir.ir_window_well", "cut", ir.ir_window_well()),
                 _entry("ir_window_step", "ir.ir_window_step", "cut", ir.ir_window_step()),
             ]
             if one_piece
@@ -784,7 +783,6 @@ def _window():
         params.IR_WINDOW_T,
         params.IR_WINDOW_T + params.IR_WINDOW_FLANGE_T,
     )
-    flange = _cut(flange, ir._flange_bore())
     return [
         _entry(
             "pane",

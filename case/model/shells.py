@@ -38,7 +38,6 @@ from .ir import (
     ir_window_opening,
     ir_window_rebate,
     ir_window_step,
-    ir_window_well,
 )
 from .keypad import keypad_outline_groove, keypad_recess_cut
 from .mic import mic_bore, mic_duct, mic_face
@@ -610,9 +609,8 @@ def back_shell(one_piece=False):
 
     The one-piece back is for a clear SLA print, so the demo set needs no
     separate window. The fused window fills both the pane and flange gaps.
-    ir_window_well() and ir_window_step() replace the opening and the rebate,
-    so U2's beam crosses
-    the same IR_WINDOW_T as through the pane. Everything else is the back's,
+    ir_window_step() replaces the opening and the rebate, so U2's beam
+    crosses IR_WINDOW_T plus IR_WINDOW_FLANGE_T, as through the insert. Everything else is the back's,
     so the same front and screw fit it.
 
     Light reaches U2 only through the part's own material. A dyed or opaque
@@ -635,7 +633,7 @@ def back_shell(one_piece=False):
         reset_guide(),
     )
     window = (
-        [ir_window_well(), ir_window_step()]
+        [ir_window_step()]
         if one_piece
         else [ir_window_opening(), ir_window_rebate()]
     )

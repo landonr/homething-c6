@@ -63,6 +63,7 @@ from .caps import (
     legends_are_strokes,
     legends_present,
 )
+from .clearance_assembly import CLEARANCE_PARTITIONS, mating_clearance_audit
 from .fab import fab_walls
 from .fdm import (
     ceilings_hold,
@@ -1414,14 +1415,15 @@ def _one_piece_window(s):
     problems, panes = one_piece_window(s.back_one_piece)
     problems += receiver_clearance(s.back_one_piece)
     where = (
-        f"{panes[0]} readings across the well, {panes[1]:.3f} .. {panes[2]:.3f}"
+        f"{panes[0]} readings across the aperture, {panes[1]:.3f} .. {panes[2]:.3f}"
         if panes
         else "no reading"
     )
     return _report(
         problems,
         f"the one-piece back clears U2's complete envelope, and U2's beam "
-        f"crosses only the pane's {params.IR_WINDOW_T:.2f}: {where}",
+        f"crosses the pane and flange's "
+        f"{params.IR_WINDOW_T + params.IR_WINDOW_FLANGE_T:.2f}: {where}",
     )
 
 
@@ -1473,6 +1475,38 @@ def _interference(s):
     for ref, volume, lo, hi in sorted(hits, key=lambda h: -h[1]):
         print(f"  {ref:<6} {volume:8.2f} mm3   solid z {lo:6.2f} .. {hi:6.2f}")
     return False
+
+
+def _mating_clearance_report(s, partition):
+    problems, pairs, builds = mating_clearance_audit(s, partition)
+    print(
+        f"Nominal V3 closed assembly ({partition + 1}/{CLEARANCE_PARTITIONS}): "
+        f"{pairs} part pairs across {builds} builds."
+    )
+    return _report(
+        problems,
+        f"all pairs clear by at least {params.PCBWAY_ASSEMBLY_CLEARANCE:.2f} mm",
+    )
+
+
+@_check("clearance")
+def _mating_clearance_1(s):
+    return _mating_clearance_report(s, 0)
+
+
+@_check("clearance")
+def _mating_clearance_2(s):
+    return _mating_clearance_report(s, 1)
+
+
+@_check("clearance")
+def _mating_clearance_3(s):
+    return _mating_clearance_report(s, 2)
+
+
+@_check("clearance")
+def _mating_clearance_4(s):
+    return _mating_clearance_report(s, 3)
 
 
 @_check("fab")
@@ -1643,6 +1677,11 @@ _FEATURE_SOLIDS = {
         "pad_v2_top", "window", "caps", "caps_plain", "led_ring_insert",
     ),
     "caps": ("front", "pad", "caps", "caps_plain"),
+    "clearance": (
+        "front", "front_fdm", "front_one_piece", "back", "back_one_piece",
+        "pad", "pad_fdm", "pad_tpu", "pad_tpu_blank", "window", "caps",
+        "caps_plain", "led_ring_insert",
+    ),
     "fab": ("front", "back", "led_ring_insert", "front_one_piece", "back_one_piece"),
     "fdm": ("front_fdm", "pad_fdm", "keypad_outline_groove"),
     "hardware": ("front", "front_fdm", "back"),

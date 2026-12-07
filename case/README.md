@@ -95,6 +95,7 @@ Use a scoped check during development:
 ```bash
 case/.venv/bin/python case/check.py --only ir
 case/.venv/bin/python case/check.py --only support,shells
+case/.venv/bin/python case/check.py --only clearance
 ```
 
 Run the full check before you accept a case change. A scoped check does not validate the full model.

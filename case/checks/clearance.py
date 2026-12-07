@@ -1,0 +1,138 @@
+"""Find the minimum gap between parts in their assembled positions."""
+
+import functools
+import math
+
+from rtree.index import Index, Property
+
+import cache
+
+from . import verdicts
+
+
+DISTANCE_TOLERANCE = 1e-6
+
+
+def _box_gap(first, second):
+    return math.hypot(*(
+        max(0.0, first_min - second_max, second_min - first_max)
+        for first_min, first_max, second_min, second_max in zip(
+            first.min, first.max, second.min, second.max
+        )
+    ))
+
+
+def _box_contains(outer, inner):
+    return all(
+        outer_min - DISTANCE_TOLERANCE <= inner_min
+        and inner_max <= outer_max + DISTANCE_TOLERANCE
+        for outer_min, outer_max, inner_min, inner_max in zip(
+            outer.min, outer.max, inner.min, inner.max
+        )
+    )
+
+
+def _contained_point(source, source_box, target, target_box):
+    source_solids = source.solids()
+    if len(source_solids) == 1 and not _box_contains(target_box, source_box):
+        return None
+
+    for solid in source_solids:
+        box = source_box if len(source_solids) == 1 else solid.bounding_box()
+        if not _box_contains(target_box, box):
+            continue
+        vertices = solid.vertices()
+        point = vertices[0].center() if vertices else solid.faces()[0].position_at(0.5, 0.5)
+        if any(candidate.is_inside(point) for candidate in target.solids()):
+            return tuple(point)
+    return None
+
+
+@functools.cache
+def _indexed_faces(shape):
+    faces = tuple((face, face.bounding_box()) for face in shape.faces())
+    if not faces:
+        raise ValueError("Solid has no faces")
+    entries = (
+        (index, (*box.min, *box.max), None)
+        for index, (_, box) in enumerate(faces)
+    )
+    return faces, Index(entries, properties=Property(dimension=3))
+
+
+def _candidate_faces(first, second, minimum):
+    first_faces, first_index = _indexed_faces(first)
+    second_faces, second_index = _indexed_faces(second)
+    if len(first_faces) > len(second_faces):
+        first_faces, second_faces, second_index = second_faces, first_faces, first_index
+
+    candidates = []
+    for first_id, (_, first_box) in enumerate(first_faces):
+        query = (
+            *(coordinate - minimum for coordinate in first_box.min),
+            *(coordinate + minimum for coordinate in first_box.max),
+        )
+        for second_id in second_index.intersection(query):
+            _, second_box = second_faces[second_id]
+            lower_bound = _box_gap(first_box, second_box)
+            if lower_bound + DISTANCE_TOLERANCE < minimum:
+                candidates.append((lower_bound, first_id, second_id))
+
+    for lower_bound, first_id, second_id in sorted(candidates):
+        yield lower_bound, first_faces[first_id][0], second_faces[second_id][0]
+
+
+def _clearance_distance(first, second, first_box, second_box, minimum):
+    if _box_gap(first_box, second_box) == 0:
+        # Nested solids can have separate surfaces and still share material.
+        contained = (
+            _contained_point(first, first_box, second, second_box)
+            or _contained_point(second, second_box, first, first_box)
+        )
+        if contained is not None:
+            return 0.0, contained
+
+    limit = minimum
+    closest = None
+    for lower_bound, first_face, second_face in _candidate_faces(first, second, minimum):
+        if lower_bound + DISTANCE_TOLERANCE >= limit:
+            break
+        gap, on_first, on_second = first_face.distance_to_with_closest_points(second_face)
+        point = tuple((on_first + on_second) / 2)
+        if not all(math.isfinite(value) for value in (gap, *point)) or gap < 0:
+            raise ValueError("CAD returned an invalid distance or witness point")
+        if gap < limit:
+            limit = gap
+            closest = gap, point
+    return closest
+
+
+def _clearance_subject(first, second, minimum):
+    identities = cache.identity(first), cache.identity(second)
+    if all(identities):
+        return repr((*identities, minimum))
+    return None
+
+
+def pair_clearance(first, second, minimum, *, first_box=None, second_box=None):
+    """Return the gap and its midpoint when two assembled parts are too close.
+
+    A gap at or above the minimum returns None. Contact and overlap have zero
+    clearance, even at an intentional seat or interference fit.
+    """
+    if not first or not second:
+        raise ValueError("Missing solid")
+    if first_box is None:
+        first_box = first.bounding_box()
+    if second_box is None:
+        second_box = second.bounding_box()
+    if _box_gap(first_box, second_box) + DISTANCE_TOLERANCE >= minimum:
+        return None
+
+    reading = verdicts.measured(
+        _clearance_distance, _clearance_subject(first, second, minimum),
+        first, second, first_box, second_box, minimum,
+    )
+    if reading is not None and reading[0] + DISTANCE_TOLERANCE < minimum:
+        return reading
+    return None

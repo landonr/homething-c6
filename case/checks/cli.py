@@ -63,6 +63,7 @@ from .caps import (
     legends_are_strokes,
     legends_present,
 )
+from .clearance_assembly import CLEARANCE_PARTITIONS, mating_clearance_audit
 from .fab import fab_walls
 from .fdm import (
     ceilings_hold,
@@ -1476,6 +1477,38 @@ def _interference(s):
     return False
 
 
+def _mating_clearance_report(s, partition):
+    problems, pairs, builds = mating_clearance_audit(s, partition)
+    print(
+        f"Nominal V3 closed assembly ({partition + 1}/{CLEARANCE_PARTITIONS}): "
+        f"{pairs} part pairs across {builds} builds."
+    )
+    return _report(
+        problems,
+        f"all pairs clear by at least {params.PCBWAY_ASSEMBLY_CLEARANCE:.2f} mm",
+    )
+
+
+@_check("clearance")
+def _mating_clearance_1(s):
+    return _mating_clearance_report(s, 0)
+
+
+@_check("clearance")
+def _mating_clearance_2(s):
+    return _mating_clearance_report(s, 1)
+
+
+@_check("clearance")
+def _mating_clearance_3(s):
+    return _mating_clearance_report(s, 2)
+
+
+@_check("clearance")
+def _mating_clearance_4(s):
+    return _mating_clearance_report(s, 3)
+
+
 @_check("fab")
 def _fab_walls(s):
     lines, problems, accepted = fab_walls(
@@ -1644,6 +1677,11 @@ _FEATURE_SOLIDS = {
         "pad_v2_top", "window", "caps", "caps_plain", "led_ring_insert",
     ),
     "caps": ("front", "pad", "caps", "caps_plain"),
+    "clearance": (
+        "front", "front_fdm", "front_one_piece", "back", "back_one_piece",
+        "pad", "pad_fdm", "pad_tpu", "pad_tpu_blank", "window", "caps",
+        "caps_plain", "led_ring_insert",
+    ),
     "fab": ("front", "back", "led_ring_insert", "front_one_piece", "back_one_piece"),
     "fdm": ("front_fdm", "pad_fdm", "keypad_outline_groove"),
     "hardware": ("front", "front_fdm", "back"),

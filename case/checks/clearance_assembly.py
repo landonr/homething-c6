@@ -3,7 +3,7 @@
 from itertools import combinations
 from zlib import crc32
 
-from build123d import Compound, import_step
+from build123d import Compound, Pos, import_step
 
 import board
 import case
@@ -25,8 +25,21 @@ def _pcb_parts():
     for ref, envelope in case.switch_bodies():
         parts.setdefault(ref, envelope)
     missing = sorted(board.components().keys() - parts.keys())
-    parts["PCB"] = import_step(board.BOARD_ONLY_STEP)
+    parts["PCB"] = _nominal_pcb()
     return parts, missing
+
+
+def _nominal_pcb():
+    # KiCad exports the core without copper and mask, so the STEP body is
+    # thinner than the real board. Fuse a lifted copy to reach BOARD_THICKNESS.
+    body = import_step(board.BOARD_ONLY_STEP).solids()[0]
+    box = body.bounding_box()
+    lift = box.min.Z + params.BOARD_THICKNESS - box.max.Z
+    if lift <= DISTANCE_TOLERANCE:
+        return body
+    if lift >= box.size.Z:
+        raise ValueError("Board STEP body is under half of BOARD_THICKNESS")
+    return body.fuse(Pos(0, 0, lift) * body).clean()
 
 
 def _printed_parts(solids):

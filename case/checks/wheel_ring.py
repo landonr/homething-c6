@@ -783,8 +783,7 @@ material."""
 
 CONTOUR_PROBE_TOL = 2e-3
 """Allowance between the built flange underside and the analytic dome. The
-dome is a polyline section, and each chord sags under the curve by much less
-than this."""
+dome is an exact curve, and the probe reads its faces well inside this."""
 
 CONTOUR_FOOT_MARGIN = math.radians(1.0)
 """Bearing margin past each foot's side, and either side of each end of an arc
@@ -944,6 +943,104 @@ def led_ring_flange_fit(front, insert, pad, caps):
         ):
             problems.append(Problem(f"{ref} intersects the ring flange during key travel"))
     return problems
+
+
+WEB_FAN_RAYS = 33
+"""Rays in the fan that led_ring_web() casts from the corner of the band and
+the flange top on each station, and from the ENC1 lip."""
+
+WEB_FAN_EDGE = math.radians(10)
+"""Angle between the fan's first and last rays and the two faces that meet in
+the corner. A ray along a face reads the face and not a wall."""
+
+WEB_PROBE_START = 0.01
+"""How far inside the insert, along its own ray, each web ray starts. The
+band's outer face is a spline within a micrometre of its circle, so a ray from
+the corner itself can start in air."""
+
+WEB_PROBE_REACH = 3.0
+"""Length of each ray of led_ring_web(). It is longer than any wall that the
+pass must read as thin."""
+
+
+def led_ring_web(insert):
+    """(problems, line): the built insert keeps RING_FLANGE_WEB of material
+    round the corner where the band's outer face meets the flange top, and
+    PCBWAY_ASSEMBLY_CLEARANCE of air round the top edge of the ENC1 lip.
+
+    PCBWay measured two thin sections at that corner: the wall down to the
+    dome under the flange, and the neck across to the flange's inner face. On
+    each station, a fan of rays leaves the corner in the plane of the section,
+    from near the flange top round to near the band's face. Each ray reads the
+    material up to the first surface. No ray restates the section's formula.
+
+    _web_fill() stands nearer to the wheel than LIP_CLEAR_R, over the lip. So a
+    second fan leaves the lip's top outer edge, from straight out round to
+    straight up, and reads the air up to the insert."""
+    wx, wy = board.wheel_center()
+    band = wheel_ring_model.led_ring_insert_outer_r()
+    _, high = wheel_ring_model.led_ring_flange_z()
+    lip_r, lip_z = case.WHEEL_LIP_OD / 2, case.WHEEL_LIP_Z1
+    want_web = params.RING_FLANGE_WEB
+    want_air = params.PCBWAY_ASSEMBLY_CLEARANCE
+    web = (math.inf, None, None)
+    air = (math.inf, None, None)
+    problems = []
+    for station in range(case.LED_RING_STATIONS):
+        angle = math.tau * (station + 0.01) / case.LED_RING_STATIONS
+        ux, uy = math.cos(angle), math.sin(angle)
+
+        def point(radius, z):
+            return wx + radius * ux, wy + radius * uy, z
+
+        for k in range(WEB_FAN_RAYS):
+            sweep = k / (WEB_FAN_RAYS - 1)
+            tilt = -WEB_FAN_EDGE - (math.pi - 2 * WEB_FAN_EDGE) * sweep
+            dr, dz = math.cos(tilt), math.sin(tilt)
+            start = point(band + WEB_PROBE_START * dr, high + WEB_PROBE_START * dz)
+            end = point(band + WEB_PROBE_REACH * dr, high + WEB_PROBE_REACH * dz)
+            runs = _ray_runs(insert, start, end)
+            if not runs or runs[0][0] > FLANGE_PROBE_TOL:
+                problems.append(Problem(
+                    f"the ring insert's corner has no material on the ray at "
+                    f"{math.degrees(tilt):.0f} degrees, at "
+                    f"{math.degrees(angle):.1f} degrees round the ring",
+                    at=start,
+                ))
+                continue
+            wall = WEB_PROBE_START + runs[0][1]
+            if wall < web[0]:
+                web = (wall, angle, start)
+
+            tilt = math.pi / 2 * sweep
+            dr, dz = math.cos(tilt), math.sin(tilt)
+            start = point(lip_r, lip_z)
+            end = point(lip_r + WEB_PROBE_REACH * dr, lip_z + WEB_PROBE_REACH * dz)
+            runs = _ray_runs(insert, start, end)
+            gap = runs[0][0] if runs else math.inf
+            if gap < air[0]:
+                air = (gap, angle, start)
+    if web[1] is not None and web[0] < want_web - FLANGE_PROBE_TOL:
+        problems.append(Problem(
+            f"the ring insert keeps only {web[0]:.3f} mm of material at the "
+            f"corner of the band and the flange top, at "
+            f"{math.degrees(web[1]):.1f} degrees, under RING_FLANGE_WEB "
+            f"{want_web:.2f}",
+            at=web[2],
+        ))
+    if air[0] < want_air - FLANGE_PROBE_TOL:
+        problems.append(Problem(
+            f"the ring insert stands {air[0]:.3f} mm from the top edge of the "
+            f"ENC1 lip at {math.degrees(air[1]):.1f} degrees, under "
+            f"PCBWAY_ASSEMBLY_CLEARANCE {want_air:.2f}",
+            at=air[2],
+        ))
+    line = (
+        f"ring insert keeps {web[0]:.3f} mm of material round the corner of "
+        f"the band and the flange top against RING_FLANGE_WEB {want_web:.2f}, "
+        f"and stands {air[0]:.3f} mm off the top edge of the ENC1 lip"
+    )
+    return problems, line
 
 
 INNER_CHAMFER_TOLERANCE = 0.05

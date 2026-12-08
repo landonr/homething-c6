@@ -176,6 +176,7 @@ from .wheel_ring import (
     led_ring,
     led_ring_fit,
     led_ring_flange_fit,
+    led_ring_web,
     light_path,
     pressed_caps_clear_lobes,
     rotation_clearance,
@@ -791,6 +792,12 @@ def _light_path(s):
         "every LED has an open pad and open air over it, solid insert over its "
         "dome and through the band, with no shell roof left in between",
     )
+
+
+@_check("wheel_ring")
+def _led_ring_web(s):
+    problems, line = led_ring_web(s.ring_insert)
+    return _report(problems, line)
 
 
 @_check("wheel_ring")

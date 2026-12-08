@@ -374,6 +374,15 @@ def _front(runs, obstacles, ledges, ledge_obstacles, fdm=False, one_piece=False)
         shells.side_catch_pockets(),
         reads=sorted(set(
             _reads("shells.side_catch_pockets") + _reads("shells.side_catch_bottom")
+            + _reads("shells.side_catch_ramp_rise")
+        )),
+    )
+    out += _split(
+        "side_catch_lead_ins", "shells.side_catch_lead_ins", "cut",
+        shells.side_catch_lead_ins(),
+        reads=sorted(set(
+            _reads("shells.side_catch_lead_ins")
+            + _reads("shells.side_catch_ramp_rise")
         )),
     )
     out += [
@@ -507,6 +516,7 @@ def _back(runs, obstacles, one_piece=False):
         reads=sorted(set(
             _reads("shells.side_catch_detents") + _reads("shells.side_catch_detent_z")
             + _reads("shells.side_catch_bottom")
+            + _reads("shells.side_catch_ramp_rise")
         )),
     )
     out.append(_entry("reset_guide", "reset.reset_guide", "add", reset.reset_guide()))

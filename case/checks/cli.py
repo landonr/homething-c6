@@ -688,7 +688,7 @@ def _shells_mate(s):
     return _report(
         problems,
         "front and back mate with no overlap but the side catch preload on "
-        f"the lower lip: {', '.join(readings) or 'none'}",
+        f"the release ramp: {', '.join(readings) or 'none'}",
     )
 
 
@@ -697,8 +697,9 @@ def _side_seam_retention(s):
     return _report(
         side_seam_retention(s.front, s.back),
         "both blind side pockets retain a continuous skirt floor, engage "
-        "lowered detents with insertion and release ramps, preload the lower "
-        "lip, clear the floor, upper lip and ends, and keep lower and upper skirt land, board-edge "
+        "square ribs with no taper, carry the lead-in and release ramps on "
+        "the skirt, preload the release ramp, clear the floor, upper lip and "
+        "ends, and keep lower and upper skirt land, board-edge "
         "clearance, the stiffener round the grip end and its IR-end taper, "
         "flush up to the ceiling past the seam and the LED ring channel, and "
         "grip-end relief with its side tapers",

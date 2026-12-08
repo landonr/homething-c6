@@ -130,9 +130,9 @@ def shells_mate(front, back):
     so a mating feature cut on the wrong side, or a fit that went negative, passes
     all of them and only shows up when the parts will not close.
 
-    The side detents overlap the skirt by design, so each catch has a box where
+    The side ribs overlap the skirt by design, so each catch has a box where
     overlap is allowed. Inside it the overlap must be the designed kind: the
-    release flank on the pocket's lower lip. Its top stays below the pocket
+    rib's lower tip corner on the release ramp of the pocket's lower lip. Its top stays below the pocket
     centre, its inner edge short of the pocket floor, and its ends inside the
     lip's straight run. Anywhere else TOLERANCE holds as before.
     """
@@ -213,10 +213,9 @@ def side_seam_retention(front, back):
     ):
         # Fixed sites inside the newly claimed material and interlock. Reading
         # the tunable itself here would let a weakened feature move its probe
-        # along with it and give a vacuous pass. The detent sites are fixed
-        # off SKIRT_OUT and LAP_IN and the pocket's own lips. Only the
-        # engagement probes follow the detent centre, the one height at which
-        # the lowered detent is full depth.
+        # along with it and give a vacuous pass. The rib sites are fixed off
+        # SKIRT_OUT and LAP_IN and the pocket's own lips. Only the engagement
+        # probes and the gap rays follow the rib centre.
         inner = edge + side * (params.BOARD_FIT - 0.1)
         board_gap = edge + side * 0.1
         pocket_x = edge + side * (SKIRT_OUT - 0.12)
@@ -227,8 +226,8 @@ def side_seam_retention(front, back):
         lap_face = edge + side * LAP_IN
         engaged = edge + side * (SKIRT_OUT - 0.08)
         deep = edge + side * (SKIRT_OUT - 0.15)
+        tip = edge + side * (SKIRT_OUT - 0.25)
         root = edge + side * (LAP_IN - 0.1)
-        skirt_face = edge + side * (SKIRT_OUT - 0.025)
         gap_face = edge + side * (SKIRT_OUT - 0.02)
         lo_x = min(edge, lap_face) - params.WALL
         hi_x = max(edge, lap_face) + params.WALL
@@ -278,27 +277,36 @@ def side_seam_retention(front, back):
                 problems.append(Problem(
                     f"{name} side detent clears the pocket floor by only {floor_gap:.3f} mm"
                 ))
-        # A ramp is material at the lap and open at the tip depth at one
-        # height. A square block fills both sites, and a short block empties
-        # both.
-        for flank, flank_z in (("lower release", z0), ("upper insertion", z)):
-            probe(back_crop, f"{name} {flank} ramp root", (root, y, flank_z),
+        # The rib is square: it holds its tip depth near its bottom and near
+        # its top, and the lap is bare just under it and just over it. A
+        # wedge empties a tip site, and a short or thin rib empties one too.
+        # The heights are fixed off the pocket bottom, so a rib under 0.77
+        # tall or under 0.55 deep fails.
+        for end, end_z in (("bottom", z0 - 0.09), ("top", z0 + 0.60)):
+            probe(back_crop, f"{name} rib {end} root", (root, y, end_z),
                   (0.08, 0.2, 0.08), True)
-            probe(back_crop, f"{name} {flank} ramp", (deep, y, flank_z),
+            probe(back_crop, f"{name} rib {end} tip", (tip, y, end_z),
+                  (0.08, 0.2, 0.08), True)
+        for end, end_z in (("under", z0 - 0.22), ("over", z0 + 0.80)):
+            probe(back_crop, f"{name} bare lap {end} the rib", (root, y, end_z),
                   (0.08, 0.2, 0.08), False)
-        # Just under the lower lip, inside the skirt face: both shells hold
-        # material there only while the release flank is preloaded on it.
-        for crop, shell in ((front_crop, "skirt"), (back_crop, "detent")):
-            probe(crop, f"{name} lower lip preload {shell}", (skirt_face, y, z0 - 0.02),
+        # On the release ramp, inside the rib tip: both shells hold material
+        # there only while the rib corner is preloaded on the ramp.
+        for crop, shell in ((front_crop, "skirt"), (back_crop, "rib")):
+            probe(crop, f"{name} release ramp preload {shell}",
+                  (edge + side * (SKIRT_OUT - 0.27), y, z0 - 0.13),
                   (0.03, 0.2, 0.02), True)
-        # The lip the release flank bears on, from the nominal relief top to
-        # the pocket. Fixed off SUPPORT_TOP and the fit, not the built relief,
-        # so a relief that climbs into it or a pocket that drops into it
-        # fails. The thin foot and crown slabs catch a small shortfall.
+        # The lip the rib bears on, from the nominal relief top to the
+        # pocket. Fixed off SUPPORT_TOP and the fit, not the built relief, so
+        # a relief that climbs into it or a pocket that drops into it fails.
+        # The body is the lip inboard of both ramps. The face is the flat
+        # between the ramps, which must not be under PCBWAY_MIN_FEATURE. Each
+        # ramp is open at the skirt face and closed at the body.
         lip0 = SUPPORT_TOP + params.SUPPORT_SKIRT_FIT
         lip1 = lip0 + params.SIDE_CATCH_LOWER_LAND
         lip_in = edge + side * (params.BOARD_FIT - params.SIDE_SKIRT_THICKEN + 0.05)
-        lip_out = edge + side * (SKIRT_OUT - 0.05)
+        body_out = edge + side * (SKIRT_OUT - 0.40)
+        face_x = edge + side * (SKIRT_OUT - 0.03)
         lip_len = params.SIDE_CATCH_W - 2 * params.SIDE_CATCH_R
         for part, part_z0, part_z1 in (
             ("", lip0 + 0.03, lip1 - 0.03),
@@ -306,8 +314,15 @@ def side_seam_retention(front, back):
             (" crown", lip1 - 0.07, lip1 - 0.03),
         ):
             probe(front_crop, f"{name} lower skirt lip{part}",
-                  ((lip_in + lip_out) / 2, y, (part_z0 + part_z1) / 2),
-                  (abs(lip_out - lip_in), lip_len, part_z1 - part_z0), True)
+                  ((lip_in + body_out) / 2, y, (part_z0 + part_z1) / 2),
+                  (abs(body_out - lip_in), lip_len, part_z1 - part_z0), True)
+        probe(front_crop, f"{name} lower lip flat face",
+              (face_x, y, (lip0 + lip1) / 2),
+              (0.04, lip_len - 0.2, params.PCBWAY_MIN_FEATURE), True)
+        probe(front_crop, f"{name} lead-in ramp", (face_x, y, lip0 + 0.15),
+              (0.04, lip_len - 0.2, 0.2), False)
+        probe(front_crop, f"{name} release ramp", (face_x, y, lip1 - 0.15),
+              (0.04, lip_len - 0.2, 0.2), False)
         probe(back_crop, f"{name} upper lip clearance",
               (gap_face, y, z0 + params.SIDE_CATCH_H - 0.08), (0.04, 0.2, 0.12), False)
         start = (gap_face, y, z_detent)
@@ -335,7 +350,9 @@ def side_seam_retention(front, back):
                 problems.append(Problem(
                     f"{name} side detent clears pocket end {end_sign:+} by only {end_gap:.3f} mm"
                 ))
-        land_z = z0 + params.SIDE_CATCH_H + params.SIDE_CATCH_UPPER_LAND_MIN
+        # Just under the top of the minimum land, so the probes stay below
+        # the seam when the land is at its minimum.
+        land_z = z0 + params.SIDE_CATCH_H + params.SIDE_CATCH_UPPER_LAND_MIN - 0.05
         lap_x = edge + side * (LAP_IN + params.SKIRT_T / 2)
         probe(front_crop, f"{name} upper skirt land", (pocket_x, y, land_z),
               (0.2, 0.2, 0.08), True)

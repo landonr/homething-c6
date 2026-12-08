@@ -362,8 +362,8 @@ def pad_skirt_depth(
     overhang the skirt, so that second ray crosses a keytop top fillet. The
     intersector gives two entering crossings there and one exit at the skirt
     bottom, so the run never closes and the wall reads too deep. A zone excuses a
-    sample only where the assembly itself puts a part. On the V3 board no zone
-    reaches the skirt, so every sample has to read as material.
+    sample only where the assembly itself puts a part. On the V3 board the zones
+    of C1 and R1 reach the skirt. Every other sample has to read as material.
 
     At a few sites per side, rays across the wall read its thickness, and its
     outer face against the web's, which must be flush. The walk follows the

@@ -1568,9 +1568,19 @@ def pad_reach(ref):
 
     The flange is the widest part over the pad. The fused TPU and FDM keytops,
     the stems, the plungers and the switch bodies are all narrower, so a pad
-    that covers the flange covers all of them."""
+    that covers the flange covers all of them.
+
+    PAD_MARGIN must put the edge PCBWAY_ASSEMBLY_CLEARANCE or more outside the
+    counterbore wall, cap_counterbore(). A smaller value leaves the edge a
+    short distance from the wall, which PCBWay reads as a clearance fault."""
     from .caps import cap_flange
 
+    least = params.CAP_FLANGE_CLEARANCE + params.PCBWAY_ASSEMBLY_CLEARANCE
+    if params.PAD_MARGIN < least - 1e-9:
+        raise ValueError(
+            f"PAD_MARGIN {params.PAD_MARGIN:.2f} is less than CAP_FLANGE_CLEARANCE "
+            f"plus PCBWAY_ASSEMBLY_CLEARANCE, {least:.2f}"
+        )
     return cap_flange(ref) / 2 + params.PAD_MARGIN
 
 
@@ -1773,14 +1783,22 @@ def pad_lobe_face(name, v2=False, tabs=True):
         _pad_limit(), amount=1, dir=(0, 0, 1)
     )
     if tabs:
-        prisms = []
-        for tx0, ty0, tx1, ty1 in pad_tabs(name, v2):
-            with BuildSketch() as tab:
-                with Locations(((tx0 + tx1) / 2, (ty0 + ty1) / 2)):
-                    RectangleRounded(tx1 - tx0, ty1 - ty0, params.PAD_TAB_RADIUS)
-            prisms.append(extrude(tab.sketch.faces()[0], amount=1, dir=(0, 0, 1)))
+        prisms = [
+            extrude(face, amount=1, dir=(0, 0, 1)) for face in _tab_faces(name, v2)
+        ]
         clipped = _fuse(clipped.solids()[0], *prisms)
     return clipped.faces().sort_by()[0]
+
+
+def _tab_faces(name, v2=False):
+    """[face] the plan outline of each of pad_tabs(), with its corner rounds."""
+    out = []
+    for tx0, ty0, tx1, ty1 in pad_tabs(name, v2):
+        with BuildSketch() as tab:
+            with Locations(((tx0 + tx1) / 2, (ty0 + ty1) / 2)):
+                RectangleRounded(tx1 - tx0, ty1 - ty0, params.PAD_TAB_RADIUS)
+        out.append(tab.sketch.faces()[0])
+    return out
 
 
 def _grid_axes(axis):
@@ -2053,10 +2071,10 @@ def pad_skirt_breaks(name):
     per nearest placement, over all of that part's solids. The switch bodies
     count, see switch_bodies().
 
-    On the V3 board this is empty. No board part stands under the skirt in
-    plan, and PAD_MARGIN keeps the outline clear of C1 and of the switch
-    bodies. The rule stays, so a moved part opens the wall and does not land
-    on it.
+    On the V3 board this gives C1 for the grid lobe and R1 for the second
+    lobe. PAD_MARGIN puts the outline inside PAD_SKIRT_CLEARANCE of each. The
+    outline stays clear of the switch bodies. A moved part opens the wall and
+    does not land on it.
     """
     return _skirt_breaks(name, _v3_skirt_obstacles(), PAD_SKIRT_BOTTOM)
 
@@ -2065,7 +2083,7 @@ def pad_skirt(name):
     """The moulded lobe's skirt: a PAD_SKIRT_T wall flush with the lobe outline.
 
     It drops PAD_SKIRT_DEPTH from the web and is cut open over any board part
-    still in its way. On the V3 board no part is, so the wall runs unbroken.
+    still in its way. On the V3 board the wall is open over C1 and over R1.
     The moulded and TPU pads share it.
     """
     return _cut(
@@ -2182,8 +2200,16 @@ def _pad_lobe(
     if fdm and grooves and name == "grid" and c > 0:
         # A tapered extrude of the spline outline meshes non-manifold at the
         # tab roots. A chamfer on the top edges is the same 45 degree cut.
-        top = body.faces().sort_by(Axis.Z)[-1]
-        body = chamfer(top.outer_wire().edges(), c)
+        # The chamfer fails across a tab root, so the lobe and each tab take
+        # it apart and then fuse.
+        slabs = [
+            _slab(face, web_bottom, PAD_WEB_TOP)
+            for face in (pad_lobe_face(name, v2, tabs=False), *_tab_faces(name, v2))
+        ]
+        body = _fuse(*(
+            chamfer(slab.faces().sort_by(Axis.Z)[-1].outer_wire().edges(), c)
+            for slab in slabs
+        ))
     if skirt:
         body = _fuse(body, pad_skirt(name) if skirt_part is None else skirt_part)
     raised = []

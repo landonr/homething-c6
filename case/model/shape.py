@@ -22,6 +22,8 @@ from build123d import (
     extrude,
 )
 
+from OCP.TopAbs import TopAbs_FORWARD
+
 import board
 import params
 
@@ -255,11 +257,14 @@ def _superellipse_hull(sites, n, count):
         end, leaving, _ = changes[(k + 1) % len(changes)]
         if leaving != site:
             raise ValueError("superellipse hull: the winning sites do not chain")
+        # The points use the angle as found. A flat pole turns the rounding
+        # of angle + 2 pi into an open seam.
+        found = end
         if end <= start:
             end += 2 * math.pi
         x, y, h = sites[site]
         a = _superellipse_support(x, y, h, n, start)[0]
-        b = _superellipse_support(x, y, h, n, end)[0]
+        b = _superellipse_support(x, y, h, n, found)[0]
         t0 = parameter(sites[site], a)
         t1 = t0 + (parameter(sites[site], b) - t0) % (2 * math.pi)
         spans = max(2, math.ceil((t1 - t0) * count / (2 * math.pi)))
@@ -284,7 +289,7 @@ def _superellipse_hull(sites, n, count):
             )
         )
         following = changes[(k + 1) % len(changes)][2]
-        joint = _superellipse_support(*sites[following], n, end)[0]
+        joint = _superellipse_support(*sites[following], n, found)[0]
         if math.dist(b, joint) > 1e-9:
             edges.append(Edge.make_line((*b, 0.0), (*joint, 0.0)))
     return Wire(edges)
@@ -299,7 +304,11 @@ def _outline(face):
     """[(edge, start, end)] the outer wire of a plan face in order round it,
     counter-clockwise, with the end of each edge that the walk enters at and
     the end it leaves at."""
-    remaining = list(face.outer_wire().edges())
+    # build123d param_at_point() gives the wrong end for a vertex of a reversed
+    # edge, so every edge goes in forward.
+    remaining = [
+        Edge(edge.wrapped.Oriented(TopAbs_FORWARD)) for edge in face.outer_wire().edges()
+    ]
     first = remaining.pop(0)
     chain = [(first, first.position_at(0), first.position_at(1))]
     while remaining:

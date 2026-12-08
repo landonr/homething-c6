@@ -1407,8 +1407,9 @@ PAD_SKIRT_CLEARANCE = 0.3
 
 A board part whose top is within this distance of the skirt bottom, or above
 it, and whose plan box grown by this distance reaches the skirt, breaks the
-skirt. The switch bodies count, through SWITCH_BODY. On the V3 board no part
-breaks the skirt. The V2 top pad breaks its own skirt over the parts its board
+skirt. The switch bodies count, through SWITCH_BODY. On the V3 board, C1 breaks
+the skirt of the grid lobe and R1 breaks the skirt of the SW1 and SW2 lobe,
+see PAD_MARGIN. The V2 top pad breaks its own skirt over the parts its board
 puts there, which include the V2 SW1 and SW2 bodies.
 
 This is also the gap the pad keeps from the arcs of the ring insert's dome
@@ -1421,9 +1422,10 @@ The wall stops PAD_SKIRT_CLEARANCE above the board face, the deepest it can go.
 stack.py fails if a larger value takes it closer. The clearance is more than
 SWITCH_TRAVEL, so a press near a lobe edge cannot put the wall on the board.
 
-No board part stands under the wall in plan. C1, C3, R1, R4 and R5 moved
-clear of the lobes, so the depth breaks nothing. It was 0.75 while C3 and R1
-stood under the top lobe and R5 under the grid lobe's edge."""
+C1, C3, R1, R4 and R5 moved clear of the lobes while PAD_MARGIN was 0.15. At
+the present PAD_MARGIN the wall is open over C1 and over R1, and it stands
+clear of the other parts. The depth was 0.75 while C3 and R1 stood under the
+top lobe and R5 under the grid lobe's edge."""
 FDM_PAD_GROOVE_W = 1.2
 """Width of each press-isolation relief in the rigid FDM grid lobe.
 
@@ -1451,8 +1453,18 @@ over a flat floor FDM_PAD_GROOVE_W wide. It must stay at or below
 FDM_PAD_GROOVE_DEPTH and short of each keytop base. The grid lobe's outer top
 edge takes FDM_PAD_EDGE_CHAMFER instead.
 """
-PAD_MARGIN = 0.15
+PAD_MARGIN = 0.46
 """Web left past the widest thing over the pad, on every side of each lobe.
+
+It must be at least CAP_FLANGE_CLEARANCE plus PCBWAY_ASSEMBLY_CLEARANCE, and
+pad_reach() fails if it is less. The lobe edge then stands
+PCBWAY_ASSEMBLY_CLEARANCE or more outside each cap counterbore wall, so the
+web seats under the front ceiling all round each lobe. At 0.15 the edge stood
+0.05 inside the wall, and PCBWay read that gap as an assembly clearance fault.
+
+The value is 0.01 more than that sum. The lobe outline and the counterbore are
+two splines of one curve, and they can differ by 0.0001. At 0.50 the locating
+tabs become too short for PAD_TAB_RADIUS, so keep the value below that.
 
 Each lobe is the hull of its own keycaps, each drawn on the keycap
 superellipse at half cap_flange() plus this value. The rigid cap's flange is
@@ -1464,14 +1476,17 @@ Where a lobe reaches a wheel keep-out, pad_lobe_face() notches it. The arc of
 the dome ring over D7 takes the one notch under a key, so the SW6 flange
 overhangs that notch.
 
-The board keeps its parts clear of this outline by PAD_SKIRT_CLEARANCE, so no
-part breaks the skirt. A larger value needs the same clearance from C1, R1 and
-the dome ring notches."""
+The outline reaches inside PAD_SKIRT_CLEARANCE of C1 and of R1, so
+pad_skirt_breaks() opens the skirt over each of them. The web stays whole
+there. A larger value needs a check of the same clearance from the other board
+parts and from the dome ring notches."""
 FDM_PAD_EDGE_CHAMFER = 0.15
 """Leg of the 45 degree chamfer on the FDM grid lobe's outer top edge.
 
 It must be at most PAD_MARGIN, so the chamfer stops short of each outer keytop
-base. As a result, the outer key tiles do not slope down to hinge level as the
+base. The lobe and each locating tab take the chamfer apart and then fuse,
+because the chamfer fails across a tab root. The FDM front reads a gap of this size over the chamfer, which is less
+than PCBWAY_ASSEMBLY_CLEARANCE. PCBWay does not print the FDM parts. As a result, the outer key tiles do not slope down to hinge level as the
 groove lips do."""
 PAD_JOIN_RADIUS = 1.5
 """Round on the convex corners that the pad's notches leave: where the mic
@@ -1493,8 +1508,9 @@ Each lobe has one tab on each long side, at its mid-length. Each tab runs from
 the lobe edge out to the PAD_FIT line, so the pad floats no more than PAD_FIT
 each way in x, inside SOCKET_LEAD. Without the tabs it floats about 1.5.
 
-The tab reaches about 1.6 in x. This length is about 2.5 times that, so the
-soft tab pushes the lobe across and does not fold over. A longer tab locates no
+The tab stands about 0.3 in x past the lobe edge. It stood about 0.6 while
+PAD_MARGIN was 0.15. This length is many times that, so the soft tab pushes
+the lobe across and does not fold over. A longer tab locates no
 better and only adds a flap. On a pad with a skirt, a 45 degree chamfer under
 the tab runs down into the skirt, so the tab prints with no support. The FDM pad
 has no skirt, so its tabs are web only."""

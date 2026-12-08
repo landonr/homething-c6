@@ -999,16 +999,41 @@ deeper base gives the front more wall over the relief. At this depth, that
 wall is the 1.00 mm wall that PCBWay asked for.
 
 A deeper base also takes the flange top nearer to the dome under the band.
-RING_FLANGE_WEB_MARGIN keeps the wall at that corner. The base must stay
-clear of the LEDs and stand on the feet."""
-RING_FLANGE_WEB_MARGIN = 0.02
-"""Wall over FAB_MIN_WALL that the flange keeps between its underside and the
-corner of the band and the flange top.
+RING_FLANGE_WEB keeps the wall at that corner. The base must stay clear of the
+LEDs and stand on the feet."""
+RING_FLANGE_WEB = 1.00
+"""Least wall between the dome on the insert's underside and the corner where
+the band's outer face meets the flange top.
 
-The dome under the flange comes nearest to the insert's top at that corner.
-Near the corner, the dome goes round it on an arc at FAB_MIN_WALL plus this
-value. checks/fab.py reads walls by rays from the surface, and this value
-keeps that reading off the limit."""
+The dome comes nearest to the insert's top at that corner. Near the corner,
+the dome goes round it on an arc of this radius plus RING_FLANGE_WEB_MARGIN.
+
+It is the 1.00 mm wall that PCBWay asked for on this part. PCBWay measured
+0.82 and 0.86 there when the arc followed FAB_MIN_WALL for SLA. The value is
+written out and not read from FAB_MIN_WALL, so a change of FAB_PROCESS cannot
+make the wall thinner. See RING_LOBE_WALL."""
+RING_FLANGE_WEB_MARGIN = 0.02
+"""Wall over RING_FLANGE_WEB that the web arc keeps.
+
+It has two functions. A measurement by rays from the surface reads a little
+under the true wall, and this value keeps that reading off the limit. The
+flange is RING_FLANGE_T thick under the corner, which is also 1.00. With this
+value, the arc crosses the flange base at an angle. At zero, the arc is
+tangent to the flange base, and two faces that touch on a tangent line mesh
+torn.
+
+Between two arcs of the dome ring, the wall straight under the corner is
+RING_FLANGE_T. Along an arc, the dome stands this value under the flange
+base there."""
+RING_FLANGE_WEB_ROUND = 0.5
+"""Radius of the round that fills the groove where the dome meets the web arc.
+
+The dome rises toward the band, and the web arc falls away from it round the
+corner. So the two meet in a groove on the insert's underside. This round is
+tangent to both. It only adds material, so RING_FLANGE_WEB does not change.
+Its top stands beside the corner, under the flange top, and takes less than a
+micrometre of RING_FLANGE_WEB_MARGIN there. At zero, the groove stays as one
+sharp edge."""
 RING_FLANGE_LOFT_CLEARANCE = 0.05
 """Radial offset of the faceted band step outside the flange's inner cylinder.
 

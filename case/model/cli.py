@@ -368,7 +368,7 @@ def main():
         f"  the flange's underside takes the dome all round inside "
         f"{led_ring_dome_cross_r():.2f}, except over the feet, and keeps "
         f"{led_ring_flange_web():.2f} of insert over it at its thinnest, "
-        f"against FAB_MIN_WALL plus RING_FLANGE_WEB_MARGIN"
+        f"against RING_FLANGE_WEB {params.RING_FLANGE_WEB:.2f}"
     )
     print(
         f"  the insert's band is {led_ring_insert_outer_r() - WHEEL_OPENING_R:.2f} mm "

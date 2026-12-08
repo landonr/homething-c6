@@ -40,6 +40,7 @@ import math
 from build123d import (
     Axis,
     Box,
+    Bezier,
     BuildLine,
     BuildSketch,
     CenterArc,
@@ -644,86 +645,273 @@ def led_ring_lobe_rim_r():
     return (lo + hi) / 2
 
 
+DOME_SAMPLE = 0.01
+"""Distance between two neighbouring points of _dome_points() and of a
+flattened section. The builders revolve the exact curves. Only the functions
+that measure a distance read these points, and at this spacing a chord strays
+from its curve by much less than a micrometre."""
+
+
+def _dome_raw(r):
+    """Height at radius `r` of the dome before the web arc: _dome_z() from
+    the solved rim to the blend."""
+    return _dome_z(led_ring_lobe_rim_r(), led_ring_lobe_blend_r(), r)
+
+
+def _dome_slope(r):
+    """dz/dr of _dome_raw() at radius `r`. The dome is a quadratic in r, so a
+    central difference gives the slope exactly."""
+    return (_dome_raw(r + 1e-3) - _dome_raw(r - 1e-3)) / 2e-3
+
+
+def _web_corner():
+    """(r, z) of the corner where the band's outer face meets the flange
+    top."""
+    return led_ring_insert_outer_r(), led_ring_flange_z()[1]
+
+
+@functools.cache
+def _dome_plan():
+    """Where the dome leaves its own quadratic to go round the corner of the
+    band and the flange top.
+
+    The dome must keep RING_FLANGE_WEB plus RING_FLANGE_WEB_MARGIN off that
+    corner. So inside that distance it follows a circle about the corner, the
+    web arc, in to the blend. Where the quadratic meets the web arc, the
+    underside has a groove. A round of RING_FLANGE_WEB_ROUND fills the groove,
+    tangent to both curves. The round only adds material, so the web arc
+    still sets the least wall.
+
+    Returns a dict: `web_r` is the web arc's radius and `web_a0` the angle on
+    it where the round leaves it. `join_r` is the radius where the quadratic
+    meets the round. `round` is (centre, a0, a1) of the round, or None at a
+    radius of zero. Angles are in radians from +r toward +z."""
+    rim, blend = led_ring_lobe_rim_r(), led_ring_lobe_blend_r()
+    corner = _web_corner()
+    web_r = params.RING_FLANGE_WEB + params.RING_FLANGE_WEB_MARGIN
+    radius = params.RING_FLANGE_WEB_ROUND
+
+    def off(r):
+        return math.dist((r, _dome_raw(r)), corner) - web_r
+
+    if off(blend) >= 0 or off(rim) <= 0:
+        raise ValueError(
+            f"the dome stands {off(blend) + web_r:.3f} off the corner of the "
+            f"band and the flange top at its blend and {off(rim) + web_r:.3f} "
+            f"at its rim. The web arc of {web_r:.2f} must start outside the "
+            f"blend and run in to it: RING_FLANGE_DROP "
+            f"{params.RING_FLANGE_DROP:.2f}, RING_FLANGE_T "
+            f"{params.RING_FLANGE_T:.2f} or RING_FLANGE_WEB "
+            f"{params.RING_FLANGE_WEB:.2f} has moved the corner or the arc"
+        )
+    lo, hi = blend, rim
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if off(mid) < 0 else (lo, mid)
+    entry = (lo + hi) / 2
+    if radius <= 0:
+        z = _dome_raw(entry)
+        return {
+            "web_r": web_r,
+            "web_a0": math.atan2(z - corner[1], entry - corner[0]),
+            "join_r": entry,
+            "round": None,
+        }
+
+    def centre(r):
+        slope = _dome_slope(r)
+        norm = math.hypot(slope, 1.0)
+        return r + radius * slope / norm, _dome_raw(r) - radius / norm
+
+    def short(r):
+        return math.dist(centre(r), corner) - (web_r + radius)
+
+    lo, hi = entry, min(rim, entry + 4 * radius)
+    if short(hi) <= 0:
+        raise ValueError(
+            f"RING_FLANGE_WEB_ROUND {radius:.2f} is too large to stand in the "
+            f"groove between the dome and the web arc"
+        )
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if short(mid) < 0 else (lo, mid)
+    join = (lo + hi) / 2
+    cr, cz = centre(join)
+    return {
+        "web_r": web_r,
+        "web_a0": math.atan2(cz - corner[1], cr - corner[0]),
+        "join_r": join,
+        "round": (
+            (cr, cz),
+            math.atan2(_dome_raw(join) - cz, join - cr),
+            math.atan2(corner[1] - cz, corner[0] - cr),
+        ),
+    }
+
+
+def _web_arc(end_r=None, start_r=None):
+    """The web arc as a piece of a section, from where the groove round
+    leaves it in to the radius `end_r`. See _path_face() for the pieces.
+    Without `end_r`, it runs on to the height of the corner, where it is
+    plumb. With `start_r`, it starts at that radius.
+
+    Each builder that revolves it takes the same centre and radius. So the
+    dome on the arcs and the dome under the flange are one torus, and the
+    boolean does not meet two surfaces that differ only by rounding."""
+    plan = _dome_plan()
+    corner = _web_corner()
+    def at(r):
+        return -math.acos((r - corner[0]) / plan["web_r"])
+
+    return (
+        "arc", corner, plan["web_r"],
+        plan["web_a0"] if start_r is None else at(start_r),
+        -math.pi if end_r is None else at(end_r),
+    )
+
+
+def _dome_pieces(end_r=None):
+    """The dome that every arc and the flange's underside share, as exact
+    pieces from the rim in to `end_r`, or to the blend: the dome's own
+    quadratic, the groove round, and the web arc. See _dome_plan()."""
+    plan = _dome_plan()
+    rim = led_ring_lobe_rim_r()
+    join = plan["join_r"]
+    start, end = (rim, _dome_raw(rim)), (join, _dome_raw(join))
+    pieces = [(
+        "quad",
+        start,
+        ((rim + join) / 2, start[1] + _dome_slope(rim) * (join - rim) / 2),
+        end,
+    )]
+    if plan["round"] is not None:
+        centre, a0, a1 = plan["round"]
+        pieces.append(("arc", centre, params.RING_FLANGE_WEB_ROUND, a0, a1))
+    pieces.append(_web_arc(led_ring_lobe_blend_r() if end_r is None else end_r))
+    return pieces
+
+
+def _piece_points(piece):
+    """[(r, z)] along one exact piece of a section, both ends included, at
+    most DOME_SAMPLE apart."""
+    if piece[0] == "quad":
+        _, a, c, b = piece
+        count = max(2, math.ceil((math.dist(a, c) + math.dist(c, b)) / DOME_SAMPLE))
+        return [
+            tuple(
+                (1 - t) ** 2 * a[k] + 2 * t * (1 - t) * c[k] + t * t * b[k]
+                for k in (0, 1)
+            )
+            for t in (i / count for i in range(count + 1))
+        ]
+    _, (cr, cz), radius, a0, a1 = piece
+    count = max(2, math.ceil(abs(a1 - a0) * radius / DOME_SAMPLE))
+    return [
+        (cr + radius * math.cos(a), cz + radius * math.sin(a))
+        for a in (a0 + (a1 - a0) * i / count for i in range(count + 1))
+    ]
+
+
+def _flatten(path):
+    """[(r, z)] of a section path, with each exact piece as its points. For
+    the functions that measure a distance, and never for a builder."""
+    out = []
+    for item in path:
+        for point in _piece_points(item) if isinstance(item[0], str) else [item]:
+            if not out or math.dist(out[-1], point) > 1e-9:
+                out.append(point)
+    return out
+
+
+def _path_face(path):
+    """The sketch face on the XZ plane that the closed (r, z) `path`
+    encloses.
+
+    An item of a path is a point or an exact piece. A straight edge joins
+    each item to the next, and the last to the first. A piece is
+    ("quad", start, control, end), a quadratic Bezier, or
+    ("arc", centre, radius, a0, a1), a circular arc from the angle a0 to a1.
+    Revolved, a piece gives one smooth face. A polyline in its place gave one
+    cone for each chord, and the print showed them."""
+    with BuildLine(Plane.XZ) as outline:
+        first = at = None
+        for item in path:
+            points = _piece_points(item) if isinstance(item[0], str) else [item]
+            if first is None:
+                first = points[0]
+            if at is not None and math.dist(at, points[0]) > 1e-9:
+                Line(at, points[0])
+            if item[0] == "quad":
+                Bezier(*item[1:])
+            elif item[0] == "arc":
+                _, centre, radius, a0, a1 = item
+                CenterArc(centre, radius, math.degrees(a0), math.degrees(a1 - a0))
+            at = points[-1]
+        if math.dist(at, first) > 1e-9:
+            Line(at, first)
+    # Not in a BuildSketch, which cleans the face and warns that it cannot.
+    return make_face(outline.edges())
+
+
 def led_ring_lobe_dome_z(r):
-    """Height of the built dome at radius `r`: _dome_points() read between
-    two points. Past either end, the end segment continues."""
-    dome = _dome_points()
-    for (r0, z0), (r1, z1) in zip(dome, dome[1:]):
-        if r >= r1:
-            break
-    return z0 + (z1 - z0) * (r - r0) / (r1 - r0)
+    """Height of the built dome at radius `r`, read on the exact curve that
+    the builders revolve, see _dome_pieces(). Past the rim, the dome's own
+    quadratic continues."""
+    plan = _dome_plan()
+    if r >= plan["join_r"]:
+        return _dome_raw(r)
+    (cr, cz), web_r = _web_corner(), plan["web_r"]
+    if plan["round"] is not None and r > cr + web_r * math.cos(plan["web_a0"]):
+        (fr, fz), radius = plan["round"][0], params.RING_FLANGE_WEB_ROUND
+        return fz + math.sqrt(max(radius**2 - (r - fr) ** 2, 0.0))
+    return cz - math.sqrt(max(web_r**2 - (r - cr) ** 2, 0.0))
 
 
 @functools.cache
 def _dome_points():
-    """((r, z), ...) of the dome that every arc and the flange's underside
-    share, LOBE_DOME_POINTS of them from the rim in to the blend.
-
-    Near the corner of the band and the flange top, the dome goes round that
-    corner on an arc. A point nearer to the corner than FAB_MIN_WALL plus
-    RING_FLANGE_WEB_MARGIN moves straight away from it. The move is the
-    least that keeps each chord that far off the corner, see
-    led_ring_flange_web()."""
-    rim, blend = led_ring_lobe_rim_r(), led_ring_lobe_blend_r()
-    raw = [
-        (r, _dome_z(rim, blend, r))
-        for r in (
-            rim - (rim - blend) * i / (LOBE_DOME_POINTS - 1)
-            for i in range(LOBE_DOME_POINTS)
-        )
-    ]
-    corner = (led_ring_insert_outer_r(), led_ring_flange_z()[1])
-    least = params.FAB_MIN_WALL[params.FAB_PROCESS] + params.RING_FLANGE_WEB_MARGIN
-    reach = least
-    # A chord between two moved points sags under the arc, so the arc grows
-    # by the shortfall until no chord is short.
-    for _ in range(8):
-        points = []
-        for r, z in raw:
-            gap = math.dist((r, z), corner)
-            if gap < reach:
-                scale = reach / gap
-                r, z = corner[0] + (r - corner[0]) * scale, corner[1] + (z - corner[1]) * scale
-            points.append((r, z))
-        short = least - min(
-            _point_to_segment(corner, a, b) for a, b in zip(points, points[1:])
-        )
-        if short <= 1e-9:
-            return tuple(points)
-        reach += short
-    raise ValueError(
-        f"the dome cannot keep {least:.3f} off the corner of the band and the "
-        f"flange top"
-    )
+    """((r, z), ...) along the exact dome of _dome_pieces(), from the rim in
+    to the blend, DOME_SAMPLE apart. For the functions that measure a
+    distance to the dome. No builder revolves these points."""
+    return tuple(_flatten(_dome_pieces()))
 
 
 def led_ring_dome_cross_r():
-    """Radius where the shared dome crosses the flange's base.
+    """Radius where the shared dome rises through the flange's base on its
+    way in.
 
     Inside it, the flange's underside follows the dome, see _flange_contour().
     Outside it, the base stays flat out to the flange rim."""
     base, _ = led_ring_flange_z()
-    dome = _dome_points()
-    for (r0, z0), (r1, z1) in zip(dome, dome[1:]):
-        if z0 <= base < z1:
-            return r0 + (base - z0) * (r1 - r0) / (z1 - z0)
-    raise ValueError(
-        f"the dome runs {dome[0][1]:.2f} to {dome[-1][1]:.2f} and does not "
-        f"cross the flange base at {base:.2f}: RING_FLANGE_DROP "
-        f"{params.RING_FLANGE_DROP:.2f} has moved the base out of its reach"
-    )
+    blend, rim = led_ring_lobe_blend_r(), led_ring_lobe_rim_r()
+    r = blend
+    while led_ring_lobe_dome_z(r) > base and r < rim:
+        r += DOME_SAMPLE
+    if r == blend or r >= rim:
+        raise ValueError(
+            f"the dome runs {led_ring_lobe_dome_z(rim):.2f} to "
+            f"{led_ring_lobe_dome_z(blend):.2f} and does not cross the flange "
+            f"base at {base:.2f}: RING_FLANGE_DROP "
+            f"{params.RING_FLANGE_DROP:.2f} has moved the base out of its reach"
+        )
+    lo, hi = r - DOME_SAMPLE, r
+    for _ in range(50):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if led_ring_lobe_dome_z(mid) > base else (lo, mid)
+    return (lo + hi) / 2
 
 
 def _flange_contour():
-    """[(r, z)] of the dome that _flange_contour_cut() puts under the flange:
-    the shared dome's own points, from the last one under the flange base in
-    to the blend.
+    """The pieces of the dome that _flange_contour_cut() puts under the
+    flange: the web arc, from where the groove round leaves it in and up to
+    the height of the corner. Inside LIP_CLEAR_R, it is the face of
+    _web_fill().
 
     The cut crosses the flange base at led_ring_dome_cross_r() and the flange's
     inner face at LIP_CLEAR_R, so both ends of the contour come from the cut.
-    It takes the arcs' own points and not those two ends, so on an arc each
-    cone of the cut is the arc's own cone. A cone that differs from the arc's
-    only by rounding merged with it into an invalid face."""
+    It takes the whole web arc and not those two ends, so on an arc of the
+    dome ring the cut lies on the arc's own torus, see _web_arc(). The outer
+    end of the web arc must stand under the flange base, so the cut takes all
+    of the dome that stands over the base."""
     base, _ = led_ring_flange_z()
     cross = led_ring_dome_cross_r()
     blend = led_ring_lobe_blend_r()
@@ -733,24 +921,32 @@ def _flange_contour():
             f"inside LIP_CLEAR_R {LIP_CLEAR_R:.3f}, and its crossing with the "
             f"flange base at {cross:.3f} outside it"
         )
-    dome = _dome_points()
-    first = max(i for i, (_, z) in enumerate(dome) if z < base)
-    return dome[first:]
+    arc = _web_arc()
+    start = _piece_points(arc)[0]
+    if start[1] >= base or led_ring_lobe_dome_z(_dome_plan()["join_r"]) >= base:
+        raise ValueError(
+            f"the web arc starts at {start[1]:.3f}, not under the flange base "
+            f"at {base:.3f}, so the dome outside it would also stand in the "
+            f"flange"
+        )
+    return [arc]
 
 
 def led_ring_flange_web():
-    """Least insert over _flange_contour(), measured normal to it.
+    """Least insert between the dome and the corner of the band and the
+    flange top, measured normal to the dome.
 
-    The contour rises under the band, but the band's outer face meets the
-    flange top in a corner over it, and that corner sets the least wall.
-    checks/fab.py reads walls by inward rays, so _flange_contour_cut() holds
-    this to FAB_MIN_WALL[FAB_PROCESS], and _dome_points() keeps
-    RING_FLANGE_WEB_MARGIN over it. Read on the polyline that the cut
-    revolves, so the value is the built wall."""
+    The dome rises under the band, but the band's outer face meets the flange
+    top in a corner over it, and that corner sets the least wall.
+    _flange_contour_cut() holds this to RING_FLANGE_WEB, and _dome_plan()
+    keeps RING_FLANGE_WEB_MARGIN over it. Read on points of the exact curve
+    that the builders revolve. checks/wheel_ring.py reads the same wall on
+    the built insert."""
     _, top = led_ring_flange_z()
     band = led_ring_insert_outer_r()
-    lid = [(band, SHELL_FRONT), (band, top), (led_ring_flange_outer_r(), top)]
-    return _polyline_gap(_flange_contour(), lid)
+    rim = led_ring_flange_outer_r()
+    lid = [(band, SHELL_FRONT), (band, top), (rim, top)]
+    return _polyline_gap([p for p in _dome_points() if p[0] <= rim], lid)
 
 
 def _polyline_gap(first, second):
@@ -1026,11 +1222,11 @@ def led_ring_bore_round_cut():
     return _ring_body(_bore_round_cut_section)
 
 
-LOBE_DOME_POINTS = 24
-"""Points along the dome, from its rim in to where it blends into the ring's
-underside. The dome is a parabola and a chord between two points cuts inside
-it, so the LED's own outer corner, which the dome clears by RING_LOBE_GAP,
-wants them close together."""
+LOBE_FLANGE_STOP = 0.15
+"""How far outside LIP_CLEAR_R the dome of each arc stops on the two-part
+insert, see _lobe_path(). The section goes straight up from there, inside the
+flange. The radius is clear of the band's step and of _groove_fill(), so the
+face that closes the section lies on no other face."""
 
 LOBE_WEDGE_POINTS = 12
 """Points on the arc of the plan wedge each arc of the dome ring is cut to.
@@ -1039,9 +1235,11 @@ count, its chords do not reach in that far on an arc of up to one turn."""
 
 
 LOBE_ROUND_POINTS = 17
-"""Points along the round on each arc, from where it leaves its tangent line
-down to the flat top. The arc is a polyline section, and at this count each
-chord cuts under the round by less than a micrometre."""
+"""Points along the round on each arc that _lobe_round() gives, from where
+it leaves its tangent line down to the flat top. The builders revolve the
+exact arc of _lobe_round_arc(). Only the functions that measure a distance
+read these points, and at this count each chord cuts under the round by less
+than a micrometre."""
 
 LOBE_ROUND_STEP = 0.01
 """How far short of the flange rim each arc's round stops, measured normal to
@@ -1096,6 +1294,15 @@ def _lobe_round():
     return [(rim, z0 + (r0 - rim) / math.tan(trim)), *arc]
 
 
+def _lobe_round_arc():
+    """The round of _lobe_round() as an exact piece of a section, from where
+    it leaves its tangent line down to the flat top. See _path_face()."""
+    radius = params.RING_LOBE_FIT
+    trim = math.acos(1 - LOBE_ROUND_STEP / radius)
+    centre = (led_ring_flange_outer_r() + radius, CAVITY_FRONT)
+    return "arc", centre, radius, math.pi + trim, 1.5 * math.pi
+
+
 def led_ring_lobe_outer_r():
     """Radius of the dome ring's vertical outer face: RING_LOBE_WALL outside
     the dome rim."""
@@ -1128,15 +1335,18 @@ def led_ring_lobe_lid():
     return lid + [(outer - leg, flat), (outer, flat - leg)]
 
 
-def _lobe_section(flange=False):
-    """[(r, z)] of the dome ring, as radius from the wheel axis and height.
+def _lobe_path(flange=False):
+    """The section of the dome ring as a path for _path_face(), in radius
+    from the wheel axis and height.
 
     Going round from inside the flange: the round's tangent line down through
     the flange rim, the round, the flat top, the RING_LOBE_SHOULDER chamfer,
     the outer face down to the rim, the rim land, and the dome back in and up
     to the ring's underside. Inside the flange rim, the top is _lobe_top().
+    The round and the dome are exact curves, so each revolves into smooth
+    faces.
 
-    With `flange`, the dome stops at its last point outside LIP_CLEAR_R, and
+    With `flange`, the dome stops LOBE_FLANGE_STOP outside LIP_CLEAR_R, and
     the section goes straight up from there into the flange. The blend stands
     inside LIP_CLEAR_R, where _ring_support() cuts the flange back. A section
     that went up at the blend left a fin there, from the cavity ceiling up to
@@ -1148,29 +1358,37 @@ def _lobe_section(flange=False):
     of room for one. Nothing is lost by leaving it out: the band sits directly
     over that half of the package and takes its light.
 
-    The dome is _dome_points(), so on the two-part insert the flange's contour
+    The dome is _dome_pieces(), so on the two-part insert the flange's contour
     continues the dome between the arcs, see _flange_contour().
     """
     top = _lobe_top()
     (cross_r, cross_z), (r0, z0) = _lobe_round()[:2]
     inner = r0 - (top - z0) * (r0 - cross_r) / (cross_z - z0)
-    dome = list(_dome_points())
+    lid = led_ring_lobe_lid()
+    tail = lid[-2:] if params.RING_LOBE_SHOULDER > 0 else lid[-1:]
+    end = LIP_CLEAR_R + LOBE_FLANGE_STOP if flange else led_ring_lobe_blend_r()
     if flange:
-        dome = [(r, z) for r, z in dome if r > LIP_CLEAR_R]
         base, _ = led_ring_flange_z()
-        if dome[-1][1] < base:
+        if led_ring_lobe_dome_z(end) < base:
             raise ValueError(
-                f"the dome ring's last dome point outside LIP_CLEAR_R stands "
-                f"at {dome[-1][1]:.3f}, under the flange base at {base:.3f}, so "
-                f"the arc would close outside the flange"
+                f"the dome of the dome ring stops at "
+                f"{led_ring_lobe_dome_z(end):.3f}, under the flange base at "
+                f"{base:.3f}, so the arc would close outside the flange"
             )
     return [
         (inner, top),
-        *led_ring_lobe_lid()[3:],
+        _lobe_round_arc(),
+        *tail,
         (led_ring_lobe_outer_r(), led_ring_lobe_rim_z()),
-        *dome,
-        (dome[-1][0] if flange else led_ring_lobe_blend_r(), top),
+        *_dome_pieces(end),
+        (end, top),
     ]
+
+
+def _lobe_section(flange=False):
+    """[(r, z)] of the dome ring's section, _lobe_path() with each curve as
+    its points. For the functions that measure a distance to the section."""
+    return _flatten(_lobe_path(flange))
 
 
 def led_ring_lobe_roof():
@@ -1181,7 +1399,7 @@ def led_ring_lobe_roof():
     by inward rays. The least wall is under the round, where the top falls from
     the flange to the ring's flat top. RING_FLANGE_OVERLAP sets where that is.
 
-    Read on the dome's own polyline, because its slope changes all the way
+    Read on points of the exact dome, because its slope changes all the way
     along. Only the dome under the flange base counts. Inside
     led_ring_dome_cross_r(), the dome is the flange's underside on every
     bearing, and led_ring_flange_web() reads the wall over it. The vertical
@@ -1200,17 +1418,13 @@ def _point_to_segment(p, a, b):
     return math.hypot(p[0] - (a[0] + t * dr), p[1] - (a[1] + t * dz))
 
 
-def _lobe_solid(span, section):
-    """One arc of the dome ring, or its fill: the (r, z) polygon `section`
+def _lobe_solid(span, path):
+    """One arc of the dome ring, or its fill: the (r, z) section `path`
     revolved about the wheel axis and cut to the plan wedge of `span`, see
-    led_ring_lobe_spans()."""
+    led_ring_lobe_spans() and _path_face()."""
     wx, wy = board.wheel_center()
     start, end, _ = span
-    with BuildSketch(Plane.XZ) as profile:
-        with BuildLine():
-            Polyline(*section, close=True)
-        make_face()
-    body = Pos(wx, wy, 0) * revolve(profile.sketch, Axis.Z)
+    body = Pos(wx, wy, 0) * revolve(_path_face(path), Axis.Z)
     if end - start >= math.tau - 1e-9:
         return body
     reach = led_ring_lobe_outer_r() + 1
@@ -1222,7 +1436,7 @@ def _lobe_solid(span, section):
         with BuildLine():
             Polyline(*plan, close=True)
         make_face()
-    zs = [z for _, z in section]
+    zs = [z for _, z in _flatten(path)]
     return _isect(body, _slab(wedge.sketch.faces()[0], min(zs) - 1, max(zs) + 1))
 
 
@@ -1239,7 +1453,8 @@ def led_ring_lobes(flange=False):
     insert, so the ring only carries light.
 
     Each arc is one revolved section, so the dome has no rounds or sides
-    between two LEDs on one arc.
+    between two LEDs on one arc. The section's curves are exact, so the dome
+    and the round have no facets.
     """
     top = _lobe_top()
     _, flange_top = led_ring_flange_z()
@@ -1263,8 +1478,8 @@ def led_ring_lobes(flange=False):
             f"{params.RING_LOBE_GAP:.2f} or RING_LOBE_SHOULDER "
             f"{params.RING_LOBE_SHOULDER:.2f} has thinned it"
         )
-    section = _lobe_section(flange)
-    return [_lobe_solid(span, section) for span in led_ring_lobe_spans()]
+    path = _lobe_path(flange)
+    return [_lobe_solid(span, path) for span in led_ring_lobe_spans()]
 
 
 def _lobe_fill_section():
@@ -1627,7 +1842,11 @@ def led_ring_insert(feet=True, flange=True):
         *led_ring_lobes(flange),
         *_ring_support(feet, flange),
     )
-    return _cut(body, _flange_contour_cut(feet)) if flange else body
+    if not flange:
+        return body
+    # _web_fill() joins after the cut. Fused before it, the cut left an insert
+    # from which a box cut came back empty between 30 and 60 degrees.
+    return _fuse(_cut(body, _flange_contour_cut(feet)), _web_fill())
 
 
 def _ring_support(feet, flange):
@@ -1698,45 +1917,88 @@ def _groove_fill():
     )
 
 
+WEB_FILL_START = 0.25
+"""How far outside LIP_CLEAR_R the section of _web_fill() reaches. The radius
+is inside the flange and off LOBE_FLANGE_STOP, so the faces that close the
+section lie on no other face."""
+
+
+def _web_fill():
+    """A ring that carries the web arc on from the flange's inner face up to
+    the band's underside.
+
+    The flange's inner face stands on LIP_CLEAR_R. The band's outer face
+    stands RING_FLANGE_WEB less than that far outside it. So from the flange
+    top up to LED_RING_FOOT, the band was a neck thinner than RING_FLANGE_WEB
+    between those two faces, and PCBWay measured it. The ring fills the
+    corner under the band inside LIP_CLEAR_R: the web arc up to the height of
+    the corner, then a plumb face up to the band's underside. So the corner
+    of the band and the flange top keeps the web arc's radius of insert in
+    each direction.
+
+    The ring stands over the top of the ENC1 lip and nearer to the wheel axis
+    than LIP_CLEAR_R. checks/wheel_ring.py holds its clearance to the lip.
+    Outside LIP_CLEAR_R, the section closes on a plumb face and a slope
+    inside the flange and the band, off the web arc. So the ring shares the
+    arc's torus with no other part. The one-piece front has no such corner
+    and takes no ring."""
+    wx, wy = board.wheel_center()
+    corner_r, corner_z = _web_corner()
+    inner = corner_r - _dome_plan()["web_r"]
+    if not corner_z < LED_RING_FOOT or inner >= LIP_CLEAR_R:
+        raise ValueError(
+            f"the web fill needs the flange top at {corner_z:.2f} under the "
+            f"band's foot at {LED_RING_FOOT:.2f}, and its plumb face at "
+            f"{inner:.2f} inside LIP_CLEAR_R {LIP_CLEAR_R:.2f}"
+        )
+    root = LIP_CLEAR_R + WEB_FILL_START
+    high = LED_RING_FOOT + MERGE / 4
+    return Pos(wx, wy, 0) * revolve(
+        _path_face([
+            _web_arc(start_r=LIP_CLEAR_R), (inner, high), (root, high),
+            (root, (corner_z + LED_RING_FOOT) / 2),
+        ]),
+        Axis.Z,
+    )
+
+
 def _flange_contour_cut(feet):
     """The cut that gives the flange's underside _flange_contour() all round.
 
     led_ring_insert() makes it after the fuse. The dome of each arc inside
     led_ring_dome_cross_r() is then inside the flange, so the cut makes that
     face. Outside the crossing and inside LIP_CLEAR_R, the cut lies on each
-    arc's own dome, cone for cone, see _flange_contour().
+    arc's own dome, on one torus, see _flange_contour().
 
-    Its floor stands MERGE under the contour's outer end, under the flange
-    base. Inside the blend, its top stays at the cavity ceiling, under the
-    band.
+    Its floor stands MERGE under the contour's lowest point, under the flange
+    base. It takes the contour only in to LIP_CLEAR_R, the flange's inner
+    face. Inside that radius, its top stays flat at the height where the
+    contour meets the face. _web_fill() joins after this cut and makes the
+    rest of the contour.
 
     With `feet`, it leaves out each foot's sector, so the flange keeps its
     flat base over each foot, see led_ring_feet()."""
-    least = params.FAB_MIN_WALL[params.FAB_PROCESS]
+    least = params.RING_FLANGE_WEB
     web = led_ring_flange_web()
     if web < least:
         raise ValueError(
             f"the flange's contour leaves {web:.3f} of insert under the corner "
-            f"of the band and the flange top, under FAB_MIN_WALL {least:.2f} "
-            f"for {params.FAB_PROCESS}: RING_FLANGE_DROP "
-            f"{params.RING_FLANGE_DROP:.2f} or RING_FLANGE_T "
-            f"{params.RING_FLANGE_T:.2f} has taken the flange top too near the "
-            f"dome"
+            f"of the band and the flange top, under RING_FLANGE_WEB "
+            f"{least:.2f}: RING_FLANGE_WEB_MARGIN "
+            f"{params.RING_FLANGE_WEB_MARGIN:.2f} is under zero"
         )
     wx, wy = board.wheel_center()
     _, top = led_ring_flange_z()
-    contour = _flange_contour()
-    (outer, outer_z), (_, inner_z) = contour[0], contour[-1]
-    floor = outer_z - MERGE
+    points = _flatten(_flange_contour())
+    outer = points[0][0]
+    floor = min(z for _, z in points) - MERGE
+    contour = [_web_arc(end_r=LIP_CLEAR_R)]
+    inner_z = _flatten(contour)[-1][1]
     root = LIP_CLEAR_R - MERGE
-    with BuildSketch(Plane.XZ) as profile:
-        with BuildLine():
-            Polyline(
-                (root, floor), (outer, floor), *contour, (root, inner_z),
-                close=True,
-            )
-        make_face()
-    cut = Pos(wx, wy, 0) * revolve(profile.sketch, Axis.Z)
+    cut = Pos(wx, wy, 0) * revolve(
+        _path_face([(root, floor), (outer, floor), *contour, (root, inner_z)]),
+        Axis.Z,
+    )
     if not feet:
         return cut
     reach = led_ring_flange_outer_r() + MERGE

@@ -755,7 +755,7 @@ def _ring_insert():
                 + _reads("wheel_ring.led_ring_lobe_blend_r")
                 + _reads("wheel_ring.led_ring_lobe_rim_z")
                 + _reads("wheel_ring._dome_z")
-                + _reads("wheel_ring._dome_points")
+                + _reads("wheel_ring._dome_plan")
                 + _reads("wheel_ring.led_ring_flange_z")
                 + _reads("wheel_ring._flange_contour_cut")
                 + _reads("wheel_ring._groove_fill")

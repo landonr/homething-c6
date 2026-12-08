@@ -12,6 +12,9 @@ from . import verdicts
 
 DISTANCE_TOLERANCE = 1e-6
 
+CONTACT_GAP = 1e-3
+"""A face pair nearer than this is part of a contact, not a gap beside one."""
+
 
 def _box_gap(first, second):
     return math.hypot(*(
@@ -107,6 +110,18 @@ def _clearance_distance(first, second, first_box, second_box, minimum):
     return closest
 
 
+def _gaps_beside_contact(first, second, minimum):
+    readings = []
+    for _, first_face, second_face in _candidate_faces(first, second, minimum):
+        gap, on_first, on_second = first_face.distance_to_with_closest_points(second_face)
+        point = tuple((on_first + on_second) / 2)
+        if not all(math.isfinite(value) for value in (gap, *point)) or gap < 0:
+            raise ValueError("CAD returned an invalid distance or witness point")
+        if CONTACT_GAP < gap and gap + DISTANCE_TOLERANCE < minimum:
+            readings.append((gap, point))
+    return sorted(readings)
+
+
 def _clearance_subject(first, second, minimum):
     identities = cache.identity(first), cache.identity(second)
     if all(identities):
@@ -136,3 +151,20 @@ def pair_clearance(first, second, minimum, *, first_box=None, second_box=None):
     if reading is not None and reading[0] + DISTANCE_TOLERANCE < minimum:
         return reading
     return None
+
+
+def gaps_beside_contact(first, second, minimum):
+    """Return each (gap, midpoint) that a pair in contact keeps under the minimum.
+
+    pair_clearance() gives one reading for a pair, so a seat hides every other
+    close region of the same pair. This reads each face pair by itself. It
+    keeps a face pair that stands more than CONTACT_GAP apart and less than
+    the minimum. A face pair that touches at one place reads as contact for
+    its full area.
+    """
+    if not first or not second:
+        raise ValueError("Missing solid")
+    return verdicts.measured(
+        _gaps_beside_contact, _clearance_subject(first, second, minimum),
+        first, second, minimum,
+    )

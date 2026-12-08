@@ -9,7 +9,7 @@ import board
 import case
 import params
 
-from .clearance import DISTANCE_TOLERANCE, pair_clearance
+from .clearance import DISTANCE_TOLERANCE, gaps_beside_contact, pair_clearance
 from .common import Problem
 
 
@@ -128,6 +128,9 @@ def _has_designed_contact(first, second):
 def mating_clearance_audit(solids, partition):
     """Measure each co-installed pair once, including designed contact pairs.
 
+    A designed contact pair gets a second reading: every other face pair of
+    it that is not in contact and is under the minimum.
+
     Board parts are measured against enclosure and battery geometry. The
     soldered board already forms an assembly, so its internal pairs are out
     of scope. The battery and switches are modelled as envelopes.
@@ -176,14 +179,31 @@ def mating_clearance_audit(solids, partition):
         if reading is None:
             continue
         gap, point = reading
-        contact = (
-            ", pair includes a designed contact"
-            if gap <= DISTANCE_TOLERANCE and _has_designed_contact(first, second) else ""
-        )
+        designed = gap <= DISTANCE_TOLERANCE and _has_designed_contact(first, second)
+        contact = ", pair includes a designed contact" if designed else ""
         problems.append(Problem(
             f"{label}: {gap:.6f} mm minimum, needs {minimum:.2f} mm"
             f"{contact} [{where}]",
             at=point,
             part=first_stem or second_stem,
         ))
+        if not designed:
+            continue
+        # The seat reads zero, so it hides any other close region of the pair.
+        try:
+            beside = gaps_beside_contact(first_shape, second_shape, minimum)
+        except (ValueError, RuntimeError) as exc:
+            problems.append(Problem(
+                f"{label}: gaps beside the designed contact unavailable ({exc}) [{where}]"
+            ))
+            continue
+        if beside:
+            places = {tuple(round(value, 1) for value in at) for _, at in beside}
+            problems.append(Problem(
+                f"{label}: {beside[0][0]:.6f} mm gap beside the designed contact, "
+                f"needs {minimum:.2f} mm, {len(places)} places up to "
+                f"{beside[-1][0]:.6f} mm [{where}]",
+                at=beside[0][1],
+                part=first_stem or second_stem,
+            ))
     return problems, len(pairs), len(builds)

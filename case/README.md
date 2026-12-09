@@ -530,8 +530,8 @@ The ledge breaks come from the board top courtyards, the solids that rise above 
 
 The back lap closes over the front skirt. Two detents secure the IR end.
 Two hidden side catches keep the long seams closed near the board midpoint.
-Their front-skirt pockets are blind, rounded, and bevelled at the mouth, with
-continuous material behind them. The seam sits above the board top.
+Their front-skirt pockets are blind, plain prisms with
+continuous material behind them. A pocket has no round and no bevel, because a detail that small can fail to print. The seam sits above the board top.
 Each pocket sits a short lower lip above the front skirt's support relief, so a long solid skirt land stays above each catch.
 The support relief stands `SUPPORT_SKIRT_FIT` above the ledge tops, so the front skirt never lands on a ledge. The seam shoulder is the only vertical stop.
 A rectangular groove runs without a break round the outer top edge of the back lap. It makes the seam a deliberate shadow line, so a small step or gap between the shells does not show.
@@ -539,7 +539,7 @@ A rectangular groove runs without a break round the outer top edge of the back l
 All three fronts pair with the same back, so the groove is the same on all of them. The front shoulder bears on the lap top that remains and closes over the groove.
 The lap behind the groove must keep `LAP_MIN_WALL`.
 Each side catch is a square rib on the back lap. The rib has no ramp and no taper, so no part of it is narrower than `PCBWAY_MIN_FEATURE`.
-The front skirt has the two ramps as cuts: a lead-in on its bottom edge and a release ramp on the lower lip of the pocket. So the shells can be opened for service.
+The front skirt has the two ramps as cuts: a lead-in on its bottom edge and a release ramp that runs in one face from the skirt face to the pocket floor. Both ramps are as long as the pocket. So the shells can be opened for service.
 The lower corner of each rib bears on the release ramp with a light preload.
 The preload holds the seam closed.
 `SIDE_CATCH_LOWER_LAND` sets the lower lip height, and `SIDE_CATCH_PRELOAD` sets the preload.

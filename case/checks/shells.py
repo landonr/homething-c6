@@ -152,7 +152,7 @@ def shells_mate(front, back):
     y = shells.side_catch_y()
     centre = shells.side_catch_bottom() + params.SIDE_CATCH_H / 2
     floor = SKIRT_OUT - params.SIDE_CATCH_POCKET_DEPTH
-    straight = params.SIDE_CATCH_W / 2 - params.SIDE_CATCH_R
+    straight = params.SIDE_CATCH_W / 2
     readings = {}
     for name, side, edge, zone in zones:
         inside = _solids(overlap.intersect(zone))
@@ -181,8 +181,7 @@ def shells_mate(front, back):
         if reach > straight:
             problems.append(Problem(
                 f"{name} side catch overlap runs {reach:.3f} from the catch "
-                f"centre, past the pocket's straight lip at {straight:.3f}: the "
-                "detent tip is in a rounded pocket end",
+                f"centre, past the pocket end at {straight:.3f}",
                 box=found,
             ))
     return problems, readings
@@ -245,17 +244,26 @@ def side_seam_retention(front, back):
               (0.2, 0.2, 0.2), False)
         probe(front_crop, f"{name} continuous pocket floor", (pocket_floor_x, y, z),
               (0.1, 0.2, 0.2), True)
+        # The pocket is a plain prism: its floor corners are open at the
+        # floor bottom and at the top, with material just over the top. The
+        # release ramp is one face from the skirt face to the floor: at two
+        # fixed sites on its 45 degree line the skirt is open just above the
+        # line and material just under it, so a step or a bevel in it fails.
         mouth_x = edge + side * (SKIRT_OUT - 0.05)
-        floor_edge_x = edge + side * (
-            SKIRT_OUT - params.SIDE_CATCH_POCKET_DEPTH + 0.05
-        )
-        for lip, lip_z in (
-            ("lower", z0 + 0.06),
-            ("upper", z0 + params.SIDE_CATCH_H - 0.06),
-        ):
-            probe(front_crop, f"{name} {lip} pocket bevel mouth", (mouth_x, y, lip_z),
+        floor_edge_x = edge + side * (SKIRT_OUT - 0.50)
+        top_z = z0 + params.SIDE_CATCH_H
+        for lip, lip_z in (("bottom", z0 + 0.06), ("top", top_z - 0.06)):
+            probe(front_crop, f"{name} pocket {lip} at the mouth", (mouth_x, y, lip_z),
                   (0.04, 0.12, 0.04), False)
-            probe(front_crop, f"{name} {lip} pocket bevel floor", (floor_edge_x, y, lip_z),
+            probe(front_crop, f"{name} pocket {lip} at the floor", (floor_edge_x, y, lip_z),
+                  (0.04, 0.12, 0.04), False)
+        probe(front_crop, f"{name} skirt over the pocket top", (floor_edge_x, y, top_z + 0.06),
+              (0.04, 0.12, 0.04), True)
+        for site, run in (("near the floor", 0.10), ("near the skirt face", 0.45)):
+            ramp_x = edge + side * (SKIRT_OUT - 0.55 + run)
+            probe(front_crop, f"{name} release ramp open {site}", (ramp_x, y, z0 - run + 0.07),
+                  (0.04, 0.12, 0.04), False)
+            probe(front_crop, f"{name} release ramp solid {site}", (ramp_x, y, z0 - run - 0.07),
                   (0.04, 0.12, 0.04), True)
         probe(front_crop, f"{name} interlock opening", (engaged, y, z_detent),
               (0.08, 0.2, 0.08), False)
@@ -282,32 +290,32 @@ def side_seam_retention(front, back):
         # wedge empties a tip site, and a short or thin rib empties one too.
         # The heights are fixed off the pocket bottom, so a rib under 0.77
         # tall or under 0.55 deep fails.
-        for end, end_z in (("bottom", z0 - 0.09), ("top", z0 + 0.60)):
+        for end, end_z in (("bottom", z0 - 0.29), ("top", z0 + 0.40)):
             probe(back_crop, f"{name} rib {end} root", (root, y, end_z),
                   (0.08, 0.2, 0.08), True)
             probe(back_crop, f"{name} rib {end} tip", (tip, y, end_z),
                   (0.08, 0.2, 0.08), True)
-        for end, end_z in (("under", z0 - 0.22), ("over", z0 + 0.80)):
+        for end, end_z in (("under", z0 - 0.42), ("over", z0 + 0.60)):
             probe(back_crop, f"{name} bare lap {end} the rib", (root, y, end_z),
                   (0.08, 0.2, 0.08), False)
         # On the release ramp, inside the rib tip: both shells hold material
         # there only while the rib corner is preloaded on the ramp.
         for crop, shell in ((front_crop, "skirt"), (back_crop, "rib")):
             probe(crop, f"{name} release ramp preload {shell}",
-                  (edge + side * (SKIRT_OUT - 0.27), y, z0 - 0.13),
+                  (edge + side * (SKIRT_OUT - 0.27), y, z0 - 0.33),
                   (0.03, 0.2, 0.02), True)
         # The lip the rib bears on, from the nominal relief top to the
         # pocket. Fixed off SUPPORT_TOP and the fit, not the built relief, so
         # a relief that climbs into it or a pocket that drops into it fails.
         # The body is the lip inboard of both ramps. The face is the flat
         # between the ramps, which must not be under PCBWAY_MIN_FEATURE. Each
-        # ramp is open at the skirt face and closed at the body.
+        # ramp is open at the skirt face.
         lip0 = SUPPORT_TOP + params.SUPPORT_SKIRT_FIT
         lip1 = lip0 + params.SIDE_CATCH_LOWER_LAND
         lip_in = edge + side * (params.BOARD_FIT - params.SIDE_SKIRT_THICKEN + 0.05)
-        body_out = edge + side * (SKIRT_OUT - 0.40)
+        body_out = edge + side * (SKIRT_OUT - 0.60)
         face_x = edge + side * (SKIRT_OUT - 0.03)
-        lip_len = params.SIDE_CATCH_W - 2 * params.SIDE_CATCH_R
+        lip_len = params.SIDE_CATCH_W
         for part, part_z0, part_z1 in (
             ("", lip0 + 0.03, lip1 - 0.03),
             (" foot", lip0 + 0.03, lip0 + 0.07),
@@ -317,7 +325,7 @@ def side_seam_retention(front, back):
                   ((lip_in + body_out) / 2, y, (part_z0 + part_z1) / 2),
                   (abs(body_out - lip_in), lip_len, part_z1 - part_z0), True)
         probe(front_crop, f"{name} lower lip flat face",
-              (face_x, y, (lip0 + lip1) / 2),
+              (face_x, y, lip0 + 0.37 + params.PCBWAY_MIN_FEATURE / 2),
               (0.04, lip_len - 0.2, params.PCBWAY_MIN_FEATURE), True)
         probe(front_crop, f"{name} lead-in ramp", (face_x, y, lip0 + 0.15),
               (0.04, lip_len - 0.2, 0.2), False)

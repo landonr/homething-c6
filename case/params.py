@@ -202,11 +202,12 @@ SIDE_CATCH_CENTER_OFFSET = 3.5
 """Position of the side catches toward the IR end from the board's lengthwise
 midpoint. The reported bow is near that midpoint; this offset centres each
 pocket under it without recording an absolute board coordinate."""
-SIDE_CATCH_W = 8.0
+SIDE_CATCH_W = 12.0
 """Length of each hidden side catch along the seam. The pocket, its release
-ramp and the lead-in ramp all have this length. A short catch limits the
-length of wall that must flex when the front folds closed."""
-SIDE_CATCH_H = 0.8
+ramp and the lead-in ramp all have this length. A long catch prints more
+reliably than a short one. A longer catch also makes more wall flex when the
+front folds closed. One support relief must run under the full length."""
+SIDE_CATCH_H = 0.85
 """Height of the pocket floor, in the clear band above the front skirt's
 support relief and below the raised seam. The pocket does not cut the
 full-length support runs.
@@ -214,7 +215,7 @@ full-length support runs.
 The rib sets the minimum. The pocket must hold the part of the rib that is
 above the floor bottom, and SIDE_CATCH_FIT above the rib top. The rest of the
 band goes to the two lands."""
-SIDE_CATCH_LOWER_LAND = 1.45
+SIDE_CATCH_LOWER_LAND = 1.40
 """Height of skirt between the top of the built support relief and the bottom
 of the pocket floor. The rib bears on the release ramp of this lower lip.
 
@@ -225,7 +226,7 @@ PCBWAY_MIN_FEATURE, so this value is the two ramp heights plus that flat face.
 
 The fab pass reads the lip as a wall, so the lip must clear the process
 minimum."""
-SIDE_CATCH_POCKET_DEPTH = 0.55
+SIDE_CATCH_POCKET_DEPTH = 0.60
 """Depth of the blind cut from the skirt's outer face. The release ramp has
 the same radial depth, because it ends at the pocket floor.
 
@@ -234,40 +235,44 @@ behind the floor has thickness SIDE_CATCH_WALL_MIN.
 
 The pocket is a plain prism. It has no corner round and no mouth bevel,
 because a detail that small can fail to print."""
-SIDE_CATCH_WALL_MIN = 0.9
+SIDE_CATCH_WALL_MIN = 0.85
 """Minimum continuous wall behind each blind catch pocket. A shallow pocket
 must not cut through the skirt. The value is above FAB_MIN_WALL["SLA"]. It was
-1.0 before the rib grew to PCBWAY_MIN_FEATURE plus a margin."""
+1.0 before the rib grew past PCBWAY_MIN_FEATURE."""
 SIDE_CATCH_UPPER_LAND_MIN = 0.8
 """Minimum height of intact skirt above the pocket, checked on the built
 shell. The value is FAB_MIN_WALL["SLA"]. This land joins the front wall above
 the seam, so it is not a free lip. SIDE_CATCH_LOWER_LAND and SIDE_CATCH_H
 leave about 0.85 nominally above the pocket. If the pocket leaves less,
 side_catch_bottom() fails."""
-SIDE_CATCH_D = 0.60
+SIDE_CATCH_D = 0.65
 """Inward projection of each rib on the back lap.
 
-The rib crosses the 0.30 mm shell gap and enters the pocket by 0.30 mm. The
-rib is square, so this depth is its thickness at each height. PCBWay reported
-the earlier wedge detent, which was 0.1 at its edges. This value is
-PCBWAY_MIN_FEATURE plus a margin of 0.1."""
+The rib crosses the 0.30 mm shell gap and enters the pocket by 0.35 mm.
+PCBWay reported the earlier wedge detent, which was 0.1 at its edges. This
+value is PCBWAY_MIN_FEATURE plus SIDE_CATCH_LEAD_CHAMFER, so the rib keeps
+PCBWAY_MIN_FEATURE of depth under its chamfer. A larger value makes the wall
+behind the pocket too thin."""
+SIDE_CATCH_LEAD_CHAMFER = 0.15
+"""Size of the 45 degree chamfer on the top tip corner of each rib. The
+chamfer guides the front skirt over the rib when the shells close. The bottom
+tip corner has no chamfer, because it bears on the release ramp."""
 SIDE_CATCH_FLANK_ANGLE = 45.0
 """Angle in degrees between the lap face and each ramp on the front skirt.
 The release ramp below the pocket floor and the lead-in on the skirt's bottom
 edge use this angle. The ramps are cuts in the front skirt. The rib has
 no ramp, so the rib has no thin edge."""
-SIDE_CATCH_RAMP = 0.35
-"""Radial depth of the lead-in ramp on the front skirt's bottom edge. It must
-be more than the 0.30 mm that the rib enters the pocket, so the square rib
-always meets a ramp and not a square edge. The release ramp does not use this
-value. Its radial depth is SIDE_CATCH_POCKET_DEPTH."""
+SIDE_CATCH_RAMP = 0.25
+"""Radial depth of the lead-in ramp on the front skirt's bottom edge. This
+value plus SIDE_CATCH_LEAD_CHAMFER must be more than the 0.35 mm that the rib
+enters the pocket, so a square edge never meets a square edge. The release
+ramp does not use this value. Its radial depth is SIDE_CATCH_POCKET_DEPTH."""
 SIDE_CATCH_PRELOAD = 0.10
 """Radial interference of the rib's lower tip corner with the release ramp. The skirt stays slightly deflected when closed, and
 the ramp force holds the front down on the seam."""
-SIDE_CATCH_LAND_H = 0.85
-"""Height of each rib. The rib keeps its full depth over this height. The fab
-pass reads the rib from top to bottom as a wall, so the value is
-FAB_MIN_WALL["SLA"] plus a small margin. The shells open for service, because
+SIDE_CATCH_LAND_H = 0.95
+"""Height of each rib, with its chamfer. The fab pass reads the rib from top
+to bottom as a wall, so the value is above FAB_MIN_WALL["SLA"]. The shells open for service, because
 the lower lip of the pocket has a release ramp."""
 SIDE_CATCH_FIT = 0.25
 """Clearance between each lengthwise end of a rib and the end wall of its

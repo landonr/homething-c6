@@ -538,7 +538,7 @@ A rectangular groove runs without a break round the outer top edge of the back l
 `SEAM_SHADOW_DEPTH` sets how far the groove cuts into the lap. `SEAM_SHADOW_H` sets how far it runs down from the seam.
 All three fronts pair with the same back, so the groove is the same on all of them. The front shoulder bears on the lap top that remains and closes over the groove.
 The lap behind the groove must keep `LAP_MIN_WALL`.
-Each side catch is a square rib on the back lap. The rib has no ramp and no taper, so no part of it is narrower than `PCBWAY_MIN_FEATURE`.
+Each side catch is a rib on the back lap. The rib is square, but its top tip corner has a chamfer, `SIDE_CATCH_LEAD_CHAMFER`, that guides the skirt over it. No part of the rib is narrower than `PCBWAY_MIN_FEATURE`.
 The front skirt has the two ramps as cuts: a lead-in on its bottom edge and a release ramp that runs in one face from the skirt face to the pocket floor. Both ramps are as long as the pocket. So the shells can be opened for service.
 The lower corner of each rib bears on the release ramp with a light preload.
 The preload holds the seam closed.

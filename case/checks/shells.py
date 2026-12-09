@@ -225,7 +225,7 @@ def side_seam_retention(front, back):
         lap_face = edge + side * LAP_IN
         engaged = edge + side * (SKIRT_OUT - 0.08)
         deep = edge + side * (SKIRT_OUT - 0.15)
-        tip = edge + side * (SKIRT_OUT - 0.25)
+        tip = edge + side * (SKIRT_OUT - 0.30)
         root = edge + side * (LAP_IN - 0.1)
         gap_face = edge + side * (SKIRT_OUT - 0.02)
         lo_x = min(edge, lap_face) - params.WALL
@@ -259,8 +259,8 @@ def side_seam_retention(front, back):
                   (0.04, 0.12, 0.04), False)
         probe(front_crop, f"{name} skirt over the pocket top", (floor_edge_x, y, top_z + 0.06),
               (0.04, 0.12, 0.04), True)
-        for site, run in (("near the floor", 0.10), ("near the skirt face", 0.45)):
-            ramp_x = edge + side * (SKIRT_OUT - 0.55 + run)
+        for site, run in (("near the floor", 0.10), ("near the skirt face", 0.50)):
+            ramp_x = edge + side * (SKIRT_OUT - 0.60 + run)
             probe(front_crop, f"{name} release ramp open {site}", (ramp_x, y, z0 - run + 0.07),
                   (0.04, 0.12, 0.04), False)
             probe(front_crop, f"{name} release ramp solid {site}", (ramp_x, y, z0 - run - 0.07),
@@ -285,24 +285,30 @@ def side_seam_retention(front, back):
                 problems.append(Problem(
                     f"{name} side detent clears the pocket floor by only {floor_gap:.3f} mm"
                 ))
-        # The rib is square: it holds its tip depth near its bottom and near
-        # its top, and the lap is bare just under it and just over it. A
-        # wedge empties a tip site, and a short or thin rib empties one too.
-        # The heights are fixed off the pocket bottom, so a rib under 0.77
-        # tall or under 0.55 deep fails.
+        # The rib is square under its lead chamfer: it holds its tip depth
+        # near its bottom and under the chamfer, and the lap is bare just
+        # under it and just over it. A wedge empties a tip site, and a short
+        # or thin rib empties one too. The heights are fixed off the pocket
+        # bottom, so a rib under 0.77 tall or under 0.60 deep fails.
         for end, end_z in (("bottom", z0 - 0.29), ("top", z0 + 0.40)):
             probe(back_crop, f"{name} rib {end} root", (root, y, end_z),
                   (0.08, 0.2, 0.08), True)
             probe(back_crop, f"{name} rib {end} tip", (tip, y, end_z),
                   (0.08, 0.2, 0.08), True)
-        for end, end_z in (("under", z0 - 0.42), ("over", z0 + 0.60)):
+        for end, end_z in (("under", z0 - 0.42), ("over", z0 + 0.70)):
             probe(back_crop, f"{name} bare lap {end} the rib", (root, y, end_z),
                   (0.08, 0.2, 0.08), False)
+        # The lead chamfer: open at the rib's top tip corner, and material
+        # just under the chamfer face.
+        probe(back_crop, f"{name} rib lead chamfer",
+              (edge + side * (SKIRT_OUT - 0.31), y, z0 + 0.56), (0.04, 0.2, 0.04), False)
+        probe(back_crop, f"{name} rib under its lead chamfer",
+              (edge + side * (SKIRT_OUT - 0.24), y, z0 + 0.50), (0.04, 0.2, 0.04), True)
         # On the release ramp, inside the rib tip: both shells hold material
         # there only while the rib corner is preloaded on the ramp.
         for crop, shell in ((front_crop, "skirt"), (back_crop, "rib")):
             probe(crop, f"{name} release ramp preload {shell}",
-                  (edge + side * (SKIRT_OUT - 0.27), y, z0 - 0.33),
+                  (edge + side * (SKIRT_OUT - 0.32), y, z0 - 0.33),
                   (0.03, 0.2, 0.02), True)
         # The lip the rib bears on, from the nominal relief top to the
         # pocket. Fixed off SUPPORT_TOP and the fit, not the built relief, so
@@ -313,7 +319,7 @@ def side_seam_retention(front, back):
         lip0 = SUPPORT_TOP + params.SUPPORT_SKIRT_FIT
         lip1 = lip0 + params.SIDE_CATCH_LOWER_LAND
         lip_in = edge + side * (params.BOARD_FIT - params.SIDE_SKIRT_THICKEN + 0.05)
-        body_out = edge + side * (SKIRT_OUT - 0.60)
+        body_out = edge + side * (SKIRT_OUT - 0.65)
         face_x = edge + side * (SKIRT_OUT - 0.03)
         lip_len = params.SIDE_CATCH_W
         for part, part_z0, part_z1 in (
@@ -325,10 +331,10 @@ def side_seam_retention(front, back):
                   ((lip_in + body_out) / 2, y, (part_z0 + part_z1) / 2),
                   (abs(body_out - lip_in), lip_len, part_z1 - part_z0), True)
         probe(front_crop, f"{name} lower lip flat face",
-              (face_x, y, lip0 + 0.37 + params.PCBWAY_MIN_FEATURE / 2),
+              (face_x, y, lip0 + 0.27 + params.PCBWAY_MIN_FEATURE / 2),
               (0.04, lip_len - 0.2, params.PCBWAY_MIN_FEATURE), True)
-        probe(front_crop, f"{name} lead-in ramp", (face_x, y, lip0 + 0.15),
-              (0.04, lip_len - 0.2, 0.2), False)
+        probe(front_crop, f"{name} lead-in ramp", (face_x, y, lip0 + 0.08),
+              (0.04, lip_len - 0.2, 0.1), False)
         probe(front_crop, f"{name} release ramp", (face_x, y, lip1 - 0.15),
               (0.04, lip_len - 0.2, 0.2), False)
         probe(back_crop, f"{name} upper lip clearance",

@@ -273,10 +273,12 @@ def side_catch_ramp_rises():
     slope = _side_catch_slope()
     ramp = params.SIDE_CATCH_RAMP
     engage = params.SIDE_CATCH_D - params.SKIRT_FIT
-    if ramp <= engage:
+    guide = ramp + params.SIDE_CATCH_LEAD_CHAMFER
+    if guide <= engage:
         raise ValueError(
-            f"SIDE_CATCH_RAMP {ramp} must be wider than the rib's {engage:.2f} "
-            "reach past the skirt face, or the square rib meets a square edge"
+            f"SIDE_CATCH_RAMP and SIDE_CATCH_LEAD_CHAMFER give {guide:.2f} of "
+            f"lead-in, not more than the rib's {engage:.2f} reach past the "
+            "skirt face, so a square edge meets a square edge"
         )
     lead = ramp / slope
     release = params.SIDE_CATCH_POCKET_DEPTH / slope
@@ -338,6 +340,17 @@ def side_catch_lead_ins():
     ramp = params.SIDE_CATCH_RAMP
     rise, _ = side_catch_ramp_rises()
     z0 = side_catch_relief_top()
+    y = side_catch_y()
+    y0, y1 = y - params.SIDE_CATCH_W / 2, y + params.SIDE_CATCH_W / 2
+    for cut in front_support_cuts():
+        span = cut.bounding_box()
+        if span.min.Y < y1 and span.max.Y > y0 and not (
+            span.min.Y < y0 - 1 and span.max.Y > y1 + 1
+        ):
+            raise ValueError(
+                "a support relief ends under a side catch, so the skirt has no "
+                "flat bottom edge for the lead-in over SIDE_CATCH_W"
+            )
     # Only just under the relief top: the skirt can stand again lower down.
     below = 0.05
     out = []
@@ -356,9 +369,9 @@ def side_catch_lead_ins():
 def side_catch_detent_z():
     """Bottom and top of each side rib.
 
-    The rib is square. Its lower tip corner stands SIDE_CATCH_PRELOAD, measured
-    radially, inside the release ramp. That sets the bottom. SIDE_CATCH_LAND_H
-    sets the height."""
+    Its lower tip corner stands SIDE_CATCH_PRELOAD, measured radially, inside
+    the release ramp. That sets the bottom. SIDE_CATCH_LAND_H sets the
+    height."""
     depth = params.SIDE_CATCH_D
     height = params.SIDE_CATCH_LAND_H
     preload = params.SIDE_CATCH_PRELOAD
@@ -396,14 +409,23 @@ def side_catch_detent_centre():
 
 
 def side_catch_detents():
-    """Square ribs on the back lap, one for each side catch. A rib has no ramp
-    and no taper, so no part of it is thinner than PCBWAY_MIN_FEATURE. Its
-    lower tip corner bears on the release ramp of the pocket under a light
-    preload, so the catch holds the seam closed."""
+    """Ribs on the back lap, one for each side catch. A rib is square but for
+    one chamfer of SIDE_CATCH_LEAD_CHAMFER on its top tip corner, which guides
+    the skirt over it. Under the chamfer the rib still has PCBWAY_MIN_FEATURE
+    of depth. Its lower tip corner is square and bears on the release ramp of
+    the pocket under a light preload, so the catch holds the seam closed."""
     box = board.board_profile().bounding_box()
     z0, z1 = side_catch_detent_z()
     _side_catch_clear_of_relief(z0, "rib bottom")
     depth = params.SIDE_CATCH_D
+    lead = params.SIDE_CATCH_LEAD_CHAMFER
+    if not 0 < lead < z1 - z0:
+        raise ValueError("SIDE_CATCH_LEAD_CHAMFER does not fit the rib height")
+    if depth - lead + 1e-9 < params.PCBWAY_MIN_FEATURE:
+        raise ValueError(
+            f"SIDE_CATCH_LEAD_CHAMFER {lead} leaves {depth - lead:.3f} of rib "
+            f"depth, under PCBWAY_MIN_FEATURE {params.PCBWAY_MIN_FEATURE}"
+        )
     length = params.SIDE_CATCH_W - 2 * params.SIDE_CATCH_FIT
     if length + 1e-9 < params.PCBWAY_MIN_FEATURE:
         raise ValueError("side rib is shorter than PCBWAY_MIN_FEATURE")
@@ -412,7 +434,14 @@ def side_catch_detents():
         base = edge + side * (LAP_IN + MERGE)
         tip = edge + side * (LAP_IN - depth)
         out.append(_side_catch_section(
-            [(base, z0), (tip, z0), (tip, z1), (base, z1)], length
+            [
+                (base, z0),
+                (tip, z0),
+                (tip, z1 - lead),
+                (tip + side * lead, z1),
+                (base, z1),
+            ],
+            length,
         ))
     return out
 

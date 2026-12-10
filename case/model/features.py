@@ -257,6 +257,9 @@ def _lobe_params():
         + _reads("wheel_ring.led_ring_lobe_blend_r")
         + _reads("wheel_ring._lobe_half")
         + _reads("wheel_ring._lobe_gap_clear")
+        + _reads("wheel_ring.led_ring_lobe_extents")
+        + _reads("wheel_ring.led_ring_lobe_pockets")
+        + _reads("wheel_ring._lobe_lands")
     ))
 
 

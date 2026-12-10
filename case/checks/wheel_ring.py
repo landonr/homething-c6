@@ -810,6 +810,7 @@ def led_ring_flange_fit(front, insert, pad, caps):
     feet = wheel_ring_model.led_ring_foot_angles()
     foot_half = wheel_ring_model.led_ring_foot_half()
     spans = wheel_ring_model.led_ring_lobe_spans()
+    extents = wheel_ring_model.led_ring_lobe_extents()
     problems = []
     for station in range(case.LED_RING_STATIONS):
         # Stay off shared loft edges, including at the two narrow side walls.
@@ -885,10 +886,19 @@ def led_ring_flange_fit(front, insert, pad, caps):
 
         if any(off(foot) < foot_half + CONTOUR_FOOT_MARGIN for foot in feet):
             continue
-        if any(min(off(s0), off(s1)) < CONTOUR_FOOT_MARGIN for s0, s1, _ in spans):
+        if any(min(off(s0), off(s1)) < CONTOUR_FOOT_MARGIN for s0, s1 in extents):
             continue
-        on_lobe = any((angle - s0) % math.tau < s1 - s0 for s0, s1, _ in spans)
+        on_lobe = any((angle - s0) % math.tau < s1 - s0 for s0, s1 in extents)
+        # Past the ends of its span, an arc's outer face follows the cavity
+        # wall, and a land stands under the dome there. Inside the crossing,
+        # the contour is still the dome.
+        cut_back = on_lobe and not any(
+            CONTOUR_FOOT_MARGIN < (angle - s0) % math.tau < s1 - s0 - CONTOUR_FOOT_MARGIN
+            for s0, s1, _ in spans
+        )
         for r in contour_radii:
+            if cut_back and r >= cross:
+                continue
             dome = case.led_ring_lobe_dome_z(r)
             want = dome if r < cross or on_lobe else low
             start = point(r, case.BOARD_TOP)
@@ -909,7 +919,7 @@ def led_ring_flange_fit(front, insert, pad, caps):
     # skirt beside the relief is thinnest.
     least = params.RING_FLANGE_LIP_MIN
     for angle in wheel_ring_model.led_ring_foot_angles():
-        if any((angle - s0) % math.tau < s1 - s0 for s0, s1, _ in spans):
+        if any((angle - s0) % math.tau < s1 - s0 for s0, s1 in extents):
             continue
         ux, uy = math.cos(angle), math.sin(angle)
         far, near = outer + 1.0, band - 1.0
@@ -1454,8 +1464,13 @@ def pressed_caps_clear_lobes(caps, insert):
     problems = []
     points = _dense(wheel_ring_model._lobe_section())
     far = case.led_ring_lobe_outer_r() + 2.0
-    for span in wheel_ring_model.led_ring_lobe_spans():
-        start, end, _ = span
+    # Each built arc runs past its span, so the extent is read. The full
+    # section stands outside the cut-back one, so the reading is on the safe
+    # side there.
+    for span, (start, end) in zip(
+        wheel_ring_model.led_ring_lobe_spans(),
+        wheel_ring_model.led_ring_lobe_extents(),
+    ):
         name = f"{_span_label(span)} arc"
         steps = max(1, math.ceil((end - start) / PRESSED_FLANGE_BEARING_STEP))
         for cap in case.cap_refs():

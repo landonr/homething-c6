@@ -207,11 +207,9 @@ Install the insert from inside the shell before you install the board. The flang
 
 Bond the insert with the front shell face down. Centre the insert in the bore and hold it flush with the front face until the adhesive sets. Use the same adhesive as the IR window.
 
-The insert has six feet on its underside, one in each gap between the LEDs. Each is a sector of the band it hangs off. Outward, its face is an arc on the ring's outline, so no corner stands past the round outer face. Do not make the feet boxes, because the corners of a flat face break that line. Inward, each stops on `LIP_CLEAR_R`, which is the wheel's own rotating clearance rather than the band's inner edge. The band's underside steps down on the same radius, so each foot is flush with it. They are a limit and not a seat. At rest they touch nothing. If the bond fails, they land on the board and stop the part, so it cannot reach the ENC1 flange. Do not cut them back to make the insert sit lower. The feet do not take the flange's dome contour, and the flange keeps its flat base over each foot. A foot cut to the contour would stop far above the board, so it could not catch the part. Three feet stand on an arc of the dome ring. The dome runs into each of them, and each still stops `RING_FOOT_GAP` over the board.
+The insert has no feet. If the bond fails, the dome ring catches the part. The arcs of the dome ring stand over the board on both sides of each axis of the wheel, so the part comes down level. It stops on the LEDs and on `Q2`, and then on the board, before it can reach the ENC1 flange. The insert had six feet before the dome ring went round the wheel. They stood lower than the rim of the dome ring by less than the air that the dome keeps over the LEDs, so they did not touch first.
 
 `RING_BORE_ROUND` rounds the ring's inner edge, where the dish meets the wheel bore. The round drops the edge next to the knob, so the knob stands higher over the ring. It is softer than the 45 degree mouth of the FDM front. The one-piece front carries the same round.
-
-The two feet on the long-side axis carry less than the other four. The board ends level with the ring there, so each one overhangs the board edge and bears only on the part of its face that is still over the board. They are redundancy. The four between them are the support.
 
 <p align="center">
   <img alt="Front of the c6remote in a white case. The six status LEDs glow red, blue, green, pink and cyan in the ring insert around the scroll wheel" src="../docs/readme-assets/case-front-white.png" width="260">
@@ -350,7 +348,7 @@ The flange extends `RING_FLANGE_OVERLAP` beyond the bore all around the insert. 
 
 The flange lip past the band must be at least `RING_FLANGE_LIP_MIN` wide. PCBWay asked for this width. The lip is wider than this minimum, because the dome roof sets `RING_FLANGE_OVERLAP`. The dome ring steps down from the flange at the flange rim, and that step stands over the dome. A narrower lip puts the step over a higher part of the dome, so the wall between them gets thinner. `led_ring_lobe_roof()` measures that wall, and `led_ring_lobes()` stops the build if it is under `RING_LOBE_WALL`.
 
-The flange's underside takes the dome profile of the dome ring, revolved all round. Inside the radius where the dome crosses the flange base, `led_ring_dome_cross_r()`, the underside follows the dome up to `LIP_CLEAR_R`. Outside it, the base stays flat out to the flange rim. So the arcs and the flange read as one surface, and each arc is only the part that reaches out and down over its LEDs. Over each foot, the flange keeps its flat base.
+The flange's underside takes the dome profile of the dome ring, revolved all round. Inside the radius where the dome crosses the flange base, `led_ring_dome_cross_r()`, the underside follows the dome up to `LIP_CLEAR_R`. Outside it, the base stays flat out to the flange rim. So the arcs and the flange read as one surface, and each arc is only the part that reaches out and down over its LEDs.
 
 The band's outer face meets the flange top in a corner over the contour, and that corner sets the thinnest wall over it. A deeper `RING_FLANGE_DROP` or a thinner `RING_FLANGE_T` takes the corner nearer to the dome. Near the corner, `_dome_plan()` takes the dome round it on an arc at `RING_FLANGE_WEB` plus `RING_FLANGE_WEB_MARGIN`. `RING_FLANGE_WEB` is the wall that PCBWay asked for on this part, and it does not follow `FAB_PROCESS`. `_web_fill()` carries the arc on inside `LIP_CLEAR_R` up to the band's underside. The arc is short and shallow, so the dome keeps its look. `led_ring_flange_web()` measures the wall on the exact curve that the builders revolve, and the build stops if it is under `RING_FLANGE_WEB`. The dome, its rounds and the flange's underside are exact curves, so they have no facets. `_groove_fill()` closes the groove between the flange top and the band's step, so no thin floor stands over the contour there.
 
@@ -426,11 +424,11 @@ This front has a continuous surface across the separate insert's joint line:
 
 The fills go in before the key cuts, so a counterbore over the ring stays open. The arcs go in after all the cuts, so no cut changes them, and the dome hangs over the LEDs as on the insert.
 
-This front has no feet and needs no adhesive, because a fused ring cannot come loose.
+This front needs no adhesive, because a fused ring cannot come loose.
 
 Everything else is the SLA front: the face outside the ring, the bore round the knob, and all of the interior. So the caps and pads of the SLA front, the back shell, and the board fit it with no change. Assemble it as the SLA front, but omit the insert.
 
-The `shells` pass of `check.py` makes sure that this front is one solid with one shell, so no void stays inside it. The same pass makes sure that this front holds all the material of the SLA front and of the insert without its feet. The `fab` pass measures its walls.
+The `shells` pass of `check.py` makes sure that this front is one solid with one shell, so no void stays inside it. The same pass makes sure that this front holds all the material of the SLA front and of the insert without its flange. The `fab` pass measures its walls.
 
 ## SLA one-piece back
 

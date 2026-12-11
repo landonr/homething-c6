@@ -366,7 +366,7 @@ def main():
     )
     print(
         f"  the flange's underside takes the dome all round inside "
-        f"{led_ring_dome_cross_r():.2f}, except over the feet, and keeps "
+        f"{led_ring_dome_cross_r():.2f} and keeps "
         f"{led_ring_flange_web():.2f} of insert over it at its thinnest, "
         f"against RING_FLANGE_WEB {params.RING_FLANGE_WEB:.2f}"
     )
@@ -376,7 +376,7 @@ def main():
     )
     print(
         f"  the one-piece front keeps the ring as shell and fuses the "
-        f"{len(spans)} arcs without feet. Each fill closes the "
+        f"{len(spans)} arcs. Each fill closes the "
         f"{params.RING_LOBE_FIT:.2f} over its arc from the flange rim out, so "
         f"no slit is left between the two parts"
     )

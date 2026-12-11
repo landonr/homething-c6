@@ -928,26 +928,6 @@ led_ring_face_r().
 The FDM front keeps a real channel under a real roof, and its depth is
 FDM_LED_RING_DEPTH_RATIO of this depth over CAVITY_FRONT. So a change here
 moves the FDM front alone."""
-RING_FOOT_W = 4.0
-"""Width of each foot under the ring insert, across its own bearing, at the
-foot's mid radius. Each foot is a sector of the band, so its sides are radial.
-
-Wide enough to carry the part without being a pin, and narrow enough to stay
-clear of the LEDs either side of it. Each foot sits midway between two of
-them, so half this plus the LED body has to fit in half the gap."""
-RING_FOOT_GAP = 0.3
-"""How far the ring insert's feet stop above the board.
-
-They are a limit on how far the part can drop, not a seat it rests on. A foot
-cut to land on the board would have to answer for the board's own float on its
-ledges and for the SLS tolerance on both parts, and the way that stack falls is
-what decides whether the ring sits flush or stands proud of the face. Adhesive
-is what holds it flush, the way it holds the IR window. These only catch it.
-
-So the gap is deliberate: at rest nothing touches, and the feet come into play
-only if the bond lets go. Then the ring drops this far and stops, instead of
-dropping onto the ENC1 flange. The board reads a little lower than BOARD_TOP in
-the STEP assembly, so the built gap is a little larger than this."""
 RING_INSERT_FACE_FIT = 0.25
 """Radial clearance from the separate ring insert to the front shell bore.
 
@@ -1000,7 +980,7 @@ wall is the 1.00 mm wall that PCBWay asked for.
 
 A deeper base also takes the flange top nearer to the dome under the band.
 RING_FLANGE_WEB keeps the wall at that corner. The base must stay clear of the
-LEDs and stand on the feet."""
+LEDs."""
 RING_FLANGE_WEB = 1.00
 """Least wall between the dome on the insert's underside and the corner where
 the band's outer face meets the flange top.
@@ -1082,9 +1062,9 @@ rim radius that leaves exactly this much there, rather than taking the rim off
 a radial clearance and reading what that happens to give. So this value is the
 built clearance and not a floor under it.
 
-It is RING_FOOT_GAP, the same air the feet keep over the board. Both answer for
-the same stack: the board's own float on its ledges, and the SLS tolerance on
-the insert."""
+It answers for the board's own float on its ledges and for the SLS tolerance
+on the insert. If the insert's bond lets go, the part drops this far and the
+dome stops on the LEDs."""
 RING_LOBE_STRAIGHT = 0.85
 """How straight each dome runs, from a curve that meets the band's underside
 flat (zero) to a plain cone (one).

@@ -725,7 +725,7 @@ def led_ring_fit(front, insert):
     # Stay off each arc's end planes, as the flange fit does.
     for span in wheel_ring_model.led_ring_lobe_spans():
         name = _span_label(span)
-        for bearing in _span_bearings(span, CONTOUR_FOOT_MARGIN):
+        for bearing in _span_bearings(span, CONTOUR_END_MARGIN):
             out = (math.cos(bearing), math.sin(bearing), 0)
             deg = f"{math.degrees(bearing) % 360:.1f} degrees"
             probe(
@@ -785,16 +785,15 @@ CONTOUR_PROBE_TOL = 2e-3
 """Allowance between the built flange underside and the analytic dome. The
 dome is an exact curve, and the probe reads its faces well inside this."""
 
-CONTOUR_FOOT_MARGIN = math.radians(1.0)
-"""Bearing margin past each foot's side, and either side of each end of an arc
-of the dome ring, where the contour probe does not read, so a ray does not
-land on a side plane."""
+CONTOUR_END_MARGIN = math.radians(1.0)
+"""Bearing margin either side of each end of an arc of the dome ring, where the
+contour probe does not read, so a ray does not land on an end plane."""
 
 
 def led_ring_flange_fit(front, insert, pad, caps):
     """The built seam is backed by the insert and has room to assemble.
 
-    Off the feet, the flange's underside must read as the dome inside
+    The flange's underside must read as the dome inside
     led_ring_dome_cross_r() and flat outside it. Along an arc of the dome
     ring, the dome continues outside it."""
     wx, wy = board.wheel_center()
@@ -807,8 +806,6 @@ def led_ring_flange_fit(front, insert, pad, caps):
     contour_radii = [
         case.LIP_CLEAR_R + (cross - case.LIP_CLEAR_R) * k / 4 for k in (1, 2, 3)
     ] + [(cross + outer) / 2]
-    feet = wheel_ring_model.led_ring_foot_angles()
-    foot_half = wheel_ring_model.led_ring_foot_half()
     spans = wheel_ring_model.led_ring_lobe_spans()
     extents = wheel_ring_model.led_ring_lobe_extents()
     problems = []
@@ -879,21 +876,19 @@ def led_ring_flange_fit(front, insert, pad, caps):
         if _ray_runs(front, start, point(sweep_r, high)):
             problems.append(Problem(f"the ring flange insertion path is obstructed {label}", at=start))
 
-        # Off the feet, the flange's underside is the dome inside the crossing
-        # and flat outside it. On an arc, the dome continues outside it.
+        # The flange's underside is the dome inside the crossing and flat
+        # outside it. On an arc, the dome continues outside it.
         def off(bearing):
             return abs((angle - bearing + math.pi) % math.tau - math.pi)
 
-        if any(off(foot) < foot_half + CONTOUR_FOOT_MARGIN for foot in feet):
-            continue
-        if any(min(off(s0), off(s1)) < CONTOUR_FOOT_MARGIN for s0, s1 in extents):
+        if any(min(off(s0), off(s1)) < CONTOUR_END_MARGIN for s0, s1 in extents):
             continue
         on_lobe = any((angle - s0) % math.tau < s1 - s0 for s0, s1 in extents)
         # Past the ends of its span, an arc's outer face follows the cavity
         # wall, and a land stands under the dome there. Inside the crossing,
         # the contour is still the dome.
         cut_back = on_lobe and not any(
-            CONTOUR_FOOT_MARGIN < (angle - s0) % math.tau < s1 - s0 - CONTOUR_FOOT_MARGIN
+            CONTOUR_END_MARGIN < (angle - s0) % math.tau < s1 - s0 - CONTOUR_END_MARGIN
             for s0, s1, _ in spans
         )
         for r in contour_radii:
@@ -914,13 +909,15 @@ def led_ring_flange_fit(front, insert, pad, caps):
 
     # PCBWay reads the lip past the band as a wall. checks/fab.py cannot, because
     # its rays cross the lip through the full flange height. Along an arc, the
-    # dome ring's round stands outside the flange rim, so the lip is read on
-    # each foot between two arcs. Two of them stand on the X axis, where the
-    # skirt beside the relief is thinnest.
+    # dome ring's round stands outside the flange rim, so the lip is read in
+    # the middle of each gap between two arcs. The gaps stand on the X axis,
+    # where the skirt beside the relief is thinnest.
     least = params.RING_FLANGE_LIP_MIN
-    for angle in wheel_ring_model.led_ring_foot_angles():
-        if any((angle - s0) % math.tau < s1 - s0 for s0, s1 in extents):
-            continue
+    gaps = [
+        (s1 + ((extents[(k + 1) % len(extents)][0] - s1) % math.tau) / 2) % math.tau
+        for k, (_, s1) in enumerate(extents)
+    ]
+    for angle in gaps:
         ux, uy = math.cos(angle), math.sin(angle)
         far, near = outer + 1.0, band - 1.0
         faces = []

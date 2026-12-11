@@ -545,7 +545,7 @@ def _lobe_taper_clear(bearing):
     The ring also stops where its cut end has no room for a full wall.
     _lobe_lands() gives the cut end a wall of RING_LOBE_WALL, and the dome at
     the wall's inner edge must stand RING_LOBE_WALL or more under the ring's
-    flat top. Nearer to the X axis the dome stands higher there, and the wall
+    flat top, read at the outer corner of the end plane. Nearer to the X axis the dome stands higher there, and the wall
     was a wedge with a sharp lower edge."""
     bearing %= math.tau
     reach = led_ring_clip_reach(bearing)
@@ -677,6 +677,10 @@ def led_ring_lobe_pockets():
 
 LOBE_LAND_POINTS = 24
 """Points of the exact dome that each spline of _lobe_lands() goes through."""
+LOBE_LAND_STEP = 0.05
+"""Distance past the inner corner of an arc's end plane where the land of
+_lobe_lands() stops its rise. So the edge of the flat does not lie on the end
+plane."""
 
 
 def _lobe_lands():
@@ -690,12 +694,16 @@ def _lobe_lands():
     clip's face, a band RING_LOBE_WALL wide loses all that stands under the
     height of the dome at the band's inner edge.
 
-    The land stands no higher than RING_LOBE_WALL under the ring's flat top.
-    Nearer to the X axis the dome at the band's inner edge stands over that
-    height. A land that followed it left a shelf of 0.66 under the top, and a
-    land at the limit left a wall with a sharp lower edge. So
-    led_ring_lobe_extents() stops each arc where the land reaches that limit,
-    and the flat part of the cut stands in the gap between the arcs.
+    Under each arc the land follows the dome up to the arc's end plane. The
+    end plane is radial, so its inner corner is nearer to the X axis than its
+    outer corner, and the dome stands higher there. The land stops its rise
+    LOBE_LAND_STEP past that corner, so the flat part of the cut stands only
+    in the gap between the arcs. A flat at RING_LOBE_WALL under the top left a
+    small flat wedge on each arc end.
+
+    The wall over the land at that corner is thinner than RING_LOBE_WALL, and
+    this function holds it to FAB_MIN_WALL of FAB_PROCESS. A land that
+    followed the dome to the X axis left a shelf of 0.66 under the top.
 
     The band must stay outside the cut of _flange_contour_cut(), which would
     leave a flake under its floor. This function makes sure of it.
@@ -708,17 +716,19 @@ def _lobe_lands():
     wall = params.RING_LOBE_WALL
     rim, rim_z = led_ring_lobe_rim_r(), led_ring_lobe_rim_z()
     low = rim_z - MERGE
-    cap = led_ring_lobe_flat() - wall
+    least = params.FAB_MIN_WALL[params.FAB_PROCESS]
     contour_outer = _flatten(_flange_contour())[0][0]
     out = []
     for side, axis in ((1, 0.0), (-1, math.pi)):
         room = led_ring_clip_reach(axis) - params.PCBWAY_ASSEMBLY_CLEARANCE
         inner = room - wall
+        near = math.pi / 4
         for start, end in led_ring_lobe_extents():
             for bearing in (start, end):
                 turn = abs((bearing - axis + math.pi) % math.tau - math.pi)
                 if turn > math.pi / 4:
                     continue
+                near = min(near, turn)
                 here = led_ring_clip_reach(bearing % math.tau) * math.cos(turn)
                 if abs(here - led_ring_clip_reach(axis)) > 1e-3:
                     raise ValueError(
@@ -740,6 +750,15 @@ def _lobe_lands():
                 f"dome blend and its rim"
             )
         half = math.sqrt(rim * rim - inner * inner)
+        corner = max(0.0, inner * math.tan(near) - LOBE_LAND_STEP)
+        cap = led_ring_lobe_dome_z(min(rim, math.hypot(inner, corner)))
+        if led_ring_lobe_flat() - cap < least - 1e-9:
+            raise ValueError(
+                f"the dome ring's land leaves {led_ring_lobe_flat() - cap:.2f} "
+                f"of wall under the ring's flat top at the arc end "
+                f"{math.degrees(near):.1f} degrees from the X axis, under "
+                f"FAB_MIN_WALL {least:.2f}"
+            )
         if led_ring_lobe_dome_z(inner) <= cap:
             raise ValueError(
                 f"the dome stands under {cap:.2f} at the land's inner edge, so "

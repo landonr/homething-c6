@@ -933,7 +933,7 @@ RING_INSERT_FACE_FIT = 0.25
 
 The same clearance applies around the full joint. Adhesive holds the insert
 flush with the front face."""
-RING_FLANGE_OVERLAP = 1.05
+RING_FLANGE_OVERLAP = 1.10
 """Radial overlap beyond the face bore. The flange blocks view of the PCB.
 
 The flange lip stands this value plus RING_INSERT_FACE_FIT past the band's
@@ -945,6 +945,10 @@ ring falls from the flange top to that flat just outside the flange rim. The
 dome under that step must keep RING_LOBE_WALL, and led_ring_lobe_roof()
 measures it. At 0.80, the step stood over a higher part of the dome, and the
 roof was 0.90. This value moves the step out to where the dome is lower.
+
+The step is a chamfer, see RING_LOBE_FIT. At 1.05 the roof under the chamfer
+was 1.00 less 0.003. A larger value than this one does not make the roof
+thicker, because the least roof is then under the flat top.
 
 The flange rises through the front skirt to go in. Beside the wheel on the X
 axis, the board edge is near the wheel, so the relief cuts into the skirt
@@ -1108,11 +1112,11 @@ the pocket keep PCBWAY_ASSEMBLY_CLEARANCE."""
 RING_LOBE_FIT = 0.25
 """Clearance between the dome ring and the front shell outside the flange rim.
 
-The flat top of the ring stands this far under the cavity ceiling. A round
-of this radius joins the flange rim to that flat. The relief stands
-PCBWAY_ASSEMBLY_CLEARANCE outside the rim, and the two values are equal. So
-the round is centred on the relief's bottom edge and keeps this clearance off
-it. The shell has no pocket over the ring."""
+The flat top of the ring stands this far under the cavity ceiling. A 45
+degree chamfer joins the flange rim to that flat. The relief stands
+PCBWAY_ASSEMBLY_CLEARANCE outside the rim, and the two values are equal. The
+chamfer is tangent to a circle of this radius on the relief's bottom edge, so
+it keeps this clearance off that edge. The shell has no pocket over the ring."""
 RING_LOBE_SHOULDER = 0.75
 """Leg of the 45 degree chamfer on the top outer corner of the dome ring.
 

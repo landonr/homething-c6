@@ -248,7 +248,7 @@ def _lobe_params():
     return sorted(set(
         _reads("wheel_ring._lobe_section")
         + _reads("wheel_ring.led_ring_lobe_lid")
-        + _reads("wheel_ring._lobe_round")
+        + _reads("wheel_ring._lobe_step")
         + _reads("wheel_ring.led_ring_lobe_flat")
         + _reads("wheel_ring.led_ring_lobe_outer_r")
         + _reads("wheel_ring.led_ring_flange_outer_r")
@@ -751,7 +751,7 @@ def _ring_insert():
                 + _reads("wheel_ring.led_ring_insert_outer_r")
                 + _reads("wheel_ring.led_ring_bore_round")
                 + _reads("wheel_ring._lobe_section")
-                + _reads("wheel_ring._lobe_round")
+                + _reads("wheel_ring._lobe_step")
                 + _reads("wheel_ring.led_ring_lobe_flat")
                 + _reads("wheel_ring.led_ring_lobe_lid")
                 + _reads("wheel_ring.led_ring_lobe_rim_r")

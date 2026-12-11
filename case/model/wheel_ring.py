@@ -1458,22 +1458,6 @@ The wedge's arc stands a millimetre outside the ring's outer face. At this
 count, its chords do not reach in that far on an arc of up to one turn."""
 
 
-LOBE_ROUND_POINTS = 17
-"""Points along the round on each arc that _lobe_round() gives, from where
-it leaves its tangent line down to the flat top. The builders revolve the
-exact arc of _lobe_round_arc(). Only the functions that measure a distance
-read these points, and at this count each chord cuts under the round by less
-than a micrometre."""
-
-LOBE_ROUND_STEP = 0.01
-"""How far short of the flange rim each arc's round stops, measured normal to
-the rim.
-
-The round is tangent to the rim. Two faces that touch along a tangent line
-mesh torn, see BORE_ROUND_CUT_STEP. So the round stops this far short, and a
-straight run on its own tangent carries it into the flange at an angle."""
-
-
 def led_ring_lobe_flat():
     """Height of the flat top of the dome ring: RING_LOBE_FIT under the cavity
     ceiling, so it clears the shell outside the flange relief."""
@@ -1490,41 +1474,26 @@ def _lobe_top():
     return (CAVITY_FRONT + led_ring_flange_z()[1]) / 2
 
 
-def _lobe_round():
-    """[(r, z)] of the round that joins the flange rim to the flat top of the
-    dome ring.
+def _lobe_step():
+    """[(r, z)] of the chamfer that joins the flange rim to the flat top of the
+    dome ring: its top end on the rim, and its bottom end on the flat top.
 
-    The first point is where the round's tangent line crosses the flange rim.
-    The second is where the round leaves that line, LOBE_ROUND_STEP short of
-    the rim. The rest run down the arc to the flat top, which the arc meets
-    with no crease.
+    The chamfer stands at 45 degrees. It is tangent to a circle of radius
+    RING_LOBE_FIT whose centre stands that far outside the flange rim at the
+    cavity ceiling. The relief stands PCBWAY_ASSEMBLY_CLEARANCE outside the
+    rim. While the two values are equal, the centre is the bottom edge of the
+    relief, so the chamfer keeps that clearance to the edge. The chamfer is
+    the same on every arc.
 
-    The arc has radius RING_LOBE_FIT, and its centre stands that far outside
-    the flange rim at the cavity ceiling. The relief stands
-    PCBWAY_ASSEMBLY_CLEARANCE outside the rim. While the two values are equal,
-    the centre is the bottom edge of the relief, so the round keeps that
-    clearance to the edge. The round is the same on every arc."""
+    The step was a round on that circle. A round is tangent to the rim, and
+    two faces that touch along a tangent line mesh torn. The chamfer meets the
+    rim at an angle and revolves into one cone."""
     radius = params.RING_LOBE_FIT
     rim = led_ring_flange_outer_r()
-    centre_r = rim + radius
-    trim = math.acos(1 - LOBE_ROUND_STEP / radius)
-    first, last = math.pi + trim, 1.5 * math.pi
-    arc = []
-    for i in range(LOBE_ROUND_POINTS - 1):
-        a = first + (last - first) * i / (LOBE_ROUND_POINTS - 1)
-        arc.append((centre_r + radius * math.cos(a), CAVITY_FRONT + radius * math.sin(a)))
-    arc.append((centre_r, led_ring_lobe_flat()))
-    r0, z0 = arc[0]
-    return [(rim, z0 + (r0 - rim) / math.tan(trim)), *arc]
-
-
-def _lobe_round_arc():
-    """The round of _lobe_round() as an exact piece of a section, from where
-    it leaves its tangent line down to the flat top. See _path_face()."""
-    radius = params.RING_LOBE_FIT
-    trim = math.acos(1 - LOBE_ROUND_STEP / radius)
-    centre = (led_ring_flange_outer_r() + radius, CAVITY_FRONT)
-    return "arc", centre, radius, math.pi + trim, 1.5 * math.pi
+    return [
+        (rim, CAVITY_FRONT - radius * (math.sqrt(2) - 1)),
+        (rim + radius * (2 - math.sqrt(2)), led_ring_lobe_flat()),
+    ]
 
 
 def led_ring_lobe_outer_r():
@@ -1537,20 +1506,20 @@ def led_ring_lobe_lid():
     """[(r, z)] of the two-part insert's top over the dome ring, from the
     band's outer face outward.
 
-    The flange top out to the flange rim, down the rim to the round, the round
-    down to the flat top, and the RING_LOBE_SHOULDER chamfer down to the
+    The flange top out to the flange rim, down the rim to the chamfer of
+    _lobe_step(), the chamfer down to the flat top, and the RING_LOBE_SHOULDER chamfer down to the
     vertical outer face. Nothing stands over the flange top outside the band,
     so the front shell needs no pocket over the ring. The chamfer keeps a
     pressed cap flange off the corner, see RING_LOBE_SHOULDER."""
     _, flange_top = led_ring_flange_z()
     rim = led_ring_flange_outer_r()
-    arc = _lobe_round()
+    arc = _lobe_step()
     flat = led_ring_lobe_flat()
     outer = led_ring_lobe_outer_r()
     leg = params.RING_LOBE_SHOULDER
     if outer - max(leg, 0.0) <= arc[-1][0]:
         raise ValueError(
-            f"RING_LOBE_SHOULDER {leg:.2f} runs past the round of the dome ring "
+            f"RING_LOBE_SHOULDER {leg:.2f} runs past the step of the dome ring "
             f"at {arc[-1][0]:.2f}, so the ring has no flat top left"
         )
     lid = [(led_ring_insert_outer_r(), flange_top), (rim, flange_top), *arc]
@@ -1563,12 +1532,11 @@ def _lobe_path(flange=False):
     """The section of the dome ring as a path for _path_face(), in radius
     from the wheel axis and height.
 
-    Going round from inside the flange: the round's tangent line down through
-    the flange rim, the round, the flat top, the RING_LOBE_SHOULDER chamfer,
+    Going round from inside the flange: the line of the _lobe_step() chamfer
+    down through the flange rim to the flat top, the RING_LOBE_SHOULDER chamfer,
     the outer face down to the rim, the rim land, and the dome back in and up
     to the ring's underside. Inside the flange rim, the top is _lobe_top().
-    The round and the dome are exact curves, so each revolves into smooth
-    faces.
+    The dome is exact curves, so it revolves into smooth faces.
 
     With `flange`, the dome stops LOBE_FLANGE_STOP outside LIP_CLEAR_R, and
     the section goes straight up from there into the flange. The blend stands
@@ -1586,7 +1554,7 @@ def _lobe_path(flange=False):
     continues the dome between the arcs, see _flange_contour().
     """
     top = _lobe_top()
-    (cross_r, cross_z), (r0, z0) = _lobe_round()[:2]
+    (cross_r, cross_z), (r0, z0) = _lobe_step()
     inner = r0 - (top - z0) * (r0 - cross_r) / (cross_z - z0)
     lid = led_ring_lobe_lid()
     tail = lid[-2:] if params.RING_LOBE_SHOULDER > 0 else lid[-1:]
@@ -1601,7 +1569,7 @@ def _lobe_path(flange=False):
             )
     return [
         (inner, top),
-        _lobe_round_arc(),
+        (r0, z0),
         *tail,
         (led_ring_lobe_outer_r(), led_ring_lobe_rim_z()),
         *_dome_pieces(end),
@@ -1620,7 +1588,7 @@ def led_ring_lobe_roof():
     led_ring_lobe_lid().
 
     Measured normal to that top and not vertically, because checks/fab.py reads
-    by inward rays. The least wall is under the round, where the top falls from
+    by inward rays. The least wall is under the chamfer of _lobe_step(), where the top falls from
     the flange to the ring's flat top. RING_FLANGE_OVERLAP sets where that is.
 
     Read on points of the exact dome, because its slope changes all the way
@@ -1682,7 +1650,7 @@ def led_ring_lobes(flange=False):
 
     Each arc is one revolved section, so the dome has no rounds or sides
     between two LEDs on one arc. The section's curves are exact, so the dome
-    and the round have no facets.
+    has no facets, and the chamfer of _lobe_step() is one cone.
     """
     top = _lobe_top()
     _, flange_top = led_ring_flange_z()
@@ -1735,7 +1703,7 @@ def _lobe_fill_section():
 
     Its inner end stands at led_ring_dome_cross_r(), where the ring stands
     over the ceiling. So its inner corners are inside the ring and the shell,
-    and the fill also closes the gap over the round. Each fill covers the
+    and the fill also closes the gap over the chamfer of _lobe_step(). Each fill covers the
     bearings of its arc, see led_ring_lobe_extents(). An arc stops where
     _lobe_clip() reaches the flange rim, so the fill is wider than
     RING_LOBE_WALL at its ends too. A fill that stopped short of its arc left

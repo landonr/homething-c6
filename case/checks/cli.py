@@ -697,7 +697,7 @@ def _side_seam_retention(s):
     return _report(
         side_seam_retention(s.front, s.back),
         "both blind side pockets retain a continuous skirt floor, engage "
-        "ribs that are square under a lead chamfer, carry the lead-in and release ramps on "
+        "square ribs, carry the lead-in and release ramps on "
         "the skirt, preload the release ramp, clear the floor, upper lip and "
         "ends, and keep lower and upper skirt land, board-edge "
         "clearance, the stiffener round the grip end and its IR-end taper, "

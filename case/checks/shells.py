@@ -285,8 +285,8 @@ def side_seam_retention(front, back):
                 problems.append(Problem(
                     f"{name} side detent clears the pocket floor by only {floor_gap:.3f} mm"
                 ))
-        # The rib is square under its lead chamfer: it holds its tip depth
-        # near its bottom and under the chamfer, and the lap is bare just
+        # The rib is square: it holds its tip depth
+        # near its bottom and near its top, and the lap is bare just
         # under it and just over it. A wedge empties a tip site, and a short
         # or thin rib empties one too. The heights are fixed off the pocket
         # bottom, so a rib under 0.77 tall or under 0.60 deep fails.
@@ -298,12 +298,10 @@ def side_seam_retention(front, back):
         for end, end_z in (("under", z0 - 0.42), ("over", z0 + 0.70)):
             probe(back_crop, f"{name} bare lap {end} the rib", (root, y, end_z),
                   (0.08, 0.2, 0.08), False)
-        # The lead chamfer: open at the rib's top tip corner, and material
-        # just under the chamfer face.
-        probe(back_crop, f"{name} rib lead chamfer",
-              (edge + side * (SKIRT_OUT - 0.31), y, z0 + 0.56), (0.04, 0.2, 0.04), False)
-        probe(back_crop, f"{name} rib under its lead chamfer",
-              (edge + side * (SKIRT_OUT - 0.24), y, z0 + 0.50), (0.04, 0.2, 0.04), True)
+        # The top tip corner is square: material right into the corner, so
+        # a chamfer or a round there fails.
+        probe(back_crop, f"{name} rib square top tip corner",
+              (edge + side * (SKIRT_OUT - 0.33), y, z0 + 0.47), (0.04, 0.2, 0.04), True)
         # On the release ramp, inside the rib tip: both shells hold material
         # there only while the rib corner is preloaded on the ramp.
         for crop, shell in ((front_crop, "skirt"), (back_crop, "rib")):
@@ -331,7 +329,7 @@ def side_seam_retention(front, back):
                   ((lip_in + body_out) / 2, y, (part_z0 + part_z1) / 2),
                   (abs(body_out - lip_in), lip_len, part_z1 - part_z0), True)
         probe(front_crop, f"{name} lower lip flat face",
-              (face_x, y, lip0 + 0.27 + params.PCBWAY_MIN_FEATURE / 2),
+              (face_x, y, lip0 + 0.40 + params.PCBWAY_MIN_FEATURE / 2),
               (0.04, lip_len - 0.2, params.PCBWAY_MIN_FEATURE), True)
         probe(front_crop, f"{name} lead-in ramp", (face_x, y, lip0 + 0.08),
               (0.04, lip_len - 0.2, 0.1), False)

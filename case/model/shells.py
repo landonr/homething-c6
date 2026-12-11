@@ -241,7 +241,7 @@ def side_catch_bottom():
     stays long."""
     z0 = side_catch_relief_top() + params.SIDE_CATCH_LOWER_LAND
     land = SHELL_SEAM - (z0 + params.SIDE_CATCH_H)
-    if land < params.SIDE_CATCH_UPPER_LAND_MIN:
+    if land + 1e-9 < params.SIDE_CATCH_UPPER_LAND_MIN:
         raise ValueError(
             f"side catch pocket leaves {land:.3f} of skirt above it, below "
             f"SIDE_CATCH_UPPER_LAND_MIN {params.SIDE_CATCH_UPPER_LAND_MIN}"
@@ -273,12 +273,11 @@ def side_catch_ramp_rises():
     slope = _side_catch_slope()
     ramp = params.SIDE_CATCH_RAMP
     engage = params.SIDE_CATCH_D - params.SKIRT_FIT
-    guide = ramp + params.SIDE_CATCH_LEAD_CHAMFER
-    if guide <= engage:
+    if ramp <= engage + 1e-9:
         raise ValueError(
-            f"SIDE_CATCH_RAMP and SIDE_CATCH_LEAD_CHAMFER give {guide:.2f} of "
-            f"lead-in, not more than the rib's {engage:.2f} reach past the "
-            "skirt face, so a square edge meets a square edge"
+            f"SIDE_CATCH_RAMP {ramp:.2f} is not more than the rib's "
+            f"{engage:.2f} reach past the skirt face, so the skirt's bottom "
+            "edge lands flat on the rib top"
         )
     lead = ramp / slope
     release = params.SIDE_CATCH_POCKET_DEPTH / slope
@@ -409,23 +408,15 @@ def side_catch_detent_centre():
 
 
 def side_catch_detents():
-    """Ribs on the back lap, one for each side catch. A rib is square but for
-    one chamfer of SIDE_CATCH_LEAD_CHAMFER on its top tip corner, which guides
-    the skirt over it. Under the chamfer the rib still has PCBWAY_MIN_FEATURE
-    of depth. Its lower tip corner is square and bears on the release ramp of
-    the pocket under a light preload, so the catch holds the seam closed."""
+    """Ribs on the back lap, one for each side catch. A rib is a square
+    prism with no chamfer, so its tip face has the full rib height. The
+    lead-in on the skirt guides the skirt over it. Its lower tip corner bears
+    on the release ramp of the pocket under a light preload, so the catch
+    holds the seam closed."""
     box = board.board_profile().bounding_box()
     z0, z1 = side_catch_detent_z()
     _side_catch_clear_of_relief(z0, "rib bottom")
     depth = params.SIDE_CATCH_D
-    lead = params.SIDE_CATCH_LEAD_CHAMFER
-    if not 0 < lead < z1 - z0:
-        raise ValueError("SIDE_CATCH_LEAD_CHAMFER does not fit the rib height")
-    if depth - lead + 1e-9 < params.PCBWAY_MIN_FEATURE:
-        raise ValueError(
-            f"SIDE_CATCH_LEAD_CHAMFER {lead} leaves {depth - lead:.3f} of rib "
-            f"depth, under PCBWAY_MIN_FEATURE {params.PCBWAY_MIN_FEATURE}"
-        )
     length = params.SIDE_CATCH_W - 2 * params.SIDE_CATCH_FIT
     if length + 1e-9 < params.PCBWAY_MIN_FEATURE:
         raise ValueError("side rib is shorter than PCBWAY_MIN_FEATURE")
@@ -437,8 +428,7 @@ def side_catch_detents():
             [
                 (base, z0),
                 (tip, z0),
-                (tip, z1 - lead),
-                (tip + side * lead, z1),
+                (tip, z1),
                 (base, z1),
             ],
             length,

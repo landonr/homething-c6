@@ -683,9 +683,10 @@ _lobe_lands() stops its rise. So the edge of the flat does not lie on the end
 plane."""
 
 
-def _lobe_lands():
+def _lobe_lands(flange=False):
     """[Solid]: the cuts that give each end of an arc a wall and a land where
-    _lobe_clip() cuts its outer face back.
+    _lobe_clip() cuts its outer face back. `flange` gives the cuts of the
+    two-part insert, whose arcs run on under _lobe_end_chamfers().
 
     The clip's face is plumb, and the dome rises inward from it. So the two
     met in a sharp edge along each cut end, thinner than any wall. On its full
@@ -751,10 +752,17 @@ def _lobe_lands():
             )
         half = math.sqrt(rim * rim - inner * inner)
         corner = max(0.0, inner * math.tan(near) - LOBE_LAND_STEP)
+        under = led_ring_lobe_dome_z(min(rim, math.hypot(inner, corner)))
+        # On the two-part insert, _lobe_end_chamfers() carries each arc on
+        # by _lobe_end_turn(), so the flat must start past that end too.
+        if flange:
+            corner = max(
+                0.0, inner * math.tan(near - _lobe_end_turn()) - LOBE_LAND_STEP
+            )
         cap = led_ring_lobe_dome_z(min(rim, math.hypot(inner, corner)))
-        if led_ring_lobe_flat() - cap < least - 1e-9:
+        if led_ring_lobe_flat() - under < least - 1e-9:
             raise ValueError(
-                f"the dome ring's land leaves {led_ring_lobe_flat() - cap:.2f} "
+                f"the dome ring's land leaves {led_ring_lobe_flat() - under:.2f} "
                 f"of wall under the ring's flat top at the arc end "
                 f"{math.degrees(near):.1f} degrees from the X axis, under "
                 f"FAB_MIN_WALL {least:.2f}"
@@ -1610,16 +1618,83 @@ def _point_to_segment(p, a, b):
     return math.hypot(p[0] - (a[0] + t * dr), p[1] - (a[1] + t * dz))
 
 
-def _lobe_solid(extent, path):
+LOBE_END_CHAMFER_LAP = 0.05
+"""Distance that each plan face of _lobe_end_chamfers() reaches back into its
+arc, so the chamfer overlaps the arc and does not only touch it."""
+
+
+def _lobe_end_turn():
+    """Angle that the chamfer of _lobe_end_chamfers() carries each arc of the
+    dome ring past its end, inside the flange rim."""
+    return max(params.RING_LOBE_END_CHAMFER, 0.0) / led_ring_flange_outer_r()
+
+
+def _lobe_end_chamfers(extent):
+    """[Face]: the plan of the chamfer in the corner between each end of an
+    arc of the dome ring and the flange rim, leg RING_LOBE_END_CHAMFER.
+
+    The end of an arc is a radial plane, and it met the plumb face of the
+    flange rim in a sharp inside corner. Outside the rim, each face is a
+    triangle past the end of the arc. Inside the rim, the face carries the
+    arc on by _lobe_end_turn(), so the chamfer has the ring behind it under
+    the flange too. Without that, the chamfer ended under the flange in a
+    free edge on the rim's radius."""
+    wx, wy = board.wheel_center()
+    leg = params.RING_LOBE_END_CHAMFER
+    if leg <= 0:
+        return []
+    rim = led_ring_flange_outer_r()
+    lap = LOBE_END_CHAMFER_LAP
+
+    def at(r, a):
+        return wx + r * math.cos(a), wy + r * math.sin(a)
+
+    out = []
+    for bearing, side in ((extent[0], -1), (extent[1], 1)):
+        room = min(
+            led_ring_clip_reach(bearing % math.tau) - params.PCBWAY_ASSEMBLY_CLEARANCE,
+            led_ring_lobe_outer_r(),
+        )
+        if rim + leg + lap >= room:
+            raise ValueError(
+                f"the chamfer at the dome ring's end at "
+                f"{math.degrees(bearing) % 360:.1f} degrees reaches "
+                f"{rim + leg:.2f} from the wheel axis, past the end face at "
+                f"{room:.2f}: lower RING_LOBE_END_CHAMFER {leg:.2f}"
+            )
+        far = bearing + side * _lobe_end_turn()
+        back = bearing - side * lap / rim
+        with BuildSketch() as sketch:
+            with BuildLine():
+                Polyline(
+                    at(rim + leg, bearing),
+                    at(rim + leg, back),
+                    (wx, wy),
+                    at(rim, far),
+                    close=True,
+                )
+            make_face()
+        out.append(sketch.sketch.faces()[0])
+    return out
+
+
+def _lobe_solid(extent, path, corners=False):
     """One arc of the dome ring, or its fill: the (r, z) section `path`
     revolved about the wheel axis and cut to the plan wedge of `extent` and
     to _lobe_clip(), see led_ring_lobe_extents() and _path_face().
 
     The wedge comes first. The clip can cut a full turn of a narrow section
-    into two pieces, and _isect() keeps only one."""
+    into two pieces, and _isect() keeps only one.
+
+    With `corners`, each end of the arc takes the chamfer of
+    _lobe_end_chamfers(), which has the same section. So the chamfer has the
+    top of the ring and its land. A chamfer that started at the flange's
+    underside was a sheet of 0.35 under the ring's flat top. Only the
+    two-part insert has that rim."""
     wx, wy = board.wheel_center()
     start, end = extent
     body = Pos(wx, wy, 0) * revolve(_path_face(path), Axis.Z)
+    full = body
     zs = [z for _, z in _flatten(path)]
     low, high = min(zs) - 1, max(zs) + 1
     if end - start < math.tau - 1e-9:
@@ -1633,7 +1708,11 @@ def _lobe_solid(extent, path):
                 Polyline(*plan, close=True)
             make_face()
         body = _isect(body, _slab(wedge.sketch.faces()[0], low, high))
-    return _isect(body, _slab(_lobe_clip(), low, high))
+    body = _isect(body, _slab(_lobe_clip(), low, high))
+    if corners and end - start < math.tau - 1e-9:
+        for face in _lobe_end_chamfers(extent):
+            body = _fuse(body, _isect(full, _slab(face, low, high)))
+    return body
 
 
 def led_ring_lobes(flange=False):
@@ -1675,9 +1754,9 @@ def led_ring_lobes(flange=False):
             f"{params.RING_LOBE_SHOULDER:.2f} has thinned it"
         )
     path = _lobe_path(flange)
-    cuts = [*_lobe_lands(), *led_ring_lobe_pockets()]
+    cuts = [*_lobe_lands(flange), *led_ring_lobe_pockets()]
     return [
-        _cut(_lobe_solid(extent, path), *cuts)
+        _cut(_lobe_solid(extent, path, corners=flange), *cuts)
         for extent in led_ring_lobe_extents()
     ]
 

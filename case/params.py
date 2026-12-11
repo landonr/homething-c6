@@ -1130,6 +1130,13 @@ dome wall to the chamfer stays at RING_LOBE_WALL or more up
 to a leg of about 1.68. led_ring_lobe_roof() measures that wall, and
 led_ring_lobes() refuses a chamfer that thins it. Every arc of the ring takes
 the same chamfer."""
+RING_LOBE_END_CHAMFER = 0.5
+"""Leg of the chamfer in the corner between each end of an arc of the dome
+ring and the flange rim, in plan, on the two-part insert.
+
+The chamfer has the full section of the ring. The rim stops at the flange's
+underside, so under the flange the arc runs on behind the chamfer, see
+_lobe_end_chamfers(). _lobe_end_chamfers() refuses a leg that reaches past the end face."""
 # Apertures in the back shell
 MIC_THROAT_MARGIN = 2 * BOARD_FIT
 """How much wider than the board's own acoustic port the inlet's throat is,

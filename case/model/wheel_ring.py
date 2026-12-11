@@ -626,10 +626,11 @@ def led_ring_lobe_pockets():
     _lobe_pocket_refs().
 
     Each pocket is a sector of the wheel that holds the box of the part's
-    body with PCBWAY_ASSEMBLY_CLEARANCE on each side, up to that clearance
-    over its top. Its sides are radial, so it cuts the ring's wall square. A
+    body with PCBWAY_ASSEMBLY_CLEARANCE on each side, up to
+    RING_LOBE_POCKET_TOP over its top. Its sides are radial, so it cuts the ring's wall square. A
     box cut that wall at an angle and left a sharp end on it. Above the
     pocket, the ring keeps its roof, so the ring continues over the part.
+    That roof must keep FAB_MIN_WALL of FAB_PROCESS.
 
     Under the RING_LOBE_SHOULDER chamfer, that roof would be thinner than
     RING_LOBE_WALL. So outside the chamfer's top edge, the pocket goes through
@@ -645,13 +646,14 @@ def led_ring_lobe_pockets():
         box = board.part_solid(ref).bounding_box()
         x0, y0 = box.min.X - grow, box.min.Y - grow
         x1, y1 = box.max.X + grow, box.max.Y + grow
-        roof = box.max.Z + grow
-        if flat - roof < params.RING_LOBE_WALL - 1e-9:
+        roof = box.max.Z + params.RING_LOBE_POCKET_TOP
+        least = params.FAB_MIN_WALL[params.FAB_PROCESS]
+        if flat - roof < least - 1e-9:
             raise ValueError(
                 f"the dome ring's pocket over {ref} leaves {flat - roof:.2f} of "
-                f"roof under the ring's flat top, under RING_LOBE_WALL "
-                f"{params.RING_LOBE_WALL:.2f}: the part stands too high for a "
-                f"pocket"
+                f"roof under the ring's flat top, under FAB_MIN_WALL "
+                f"{least:.2f}: the part stands too high for a pocket with "
+                f"RING_LOBE_POCKET_TOP {params.RING_LOBE_POCKET_TOP:.2f}"
             )
         if x0 <= wx <= x1 and y0 <= wy <= y1:
             raise ValueError(f"{ref} stands on the wheel axis, so it has no sector")

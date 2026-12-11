@@ -1093,6 +1093,18 @@ inward, so this is the one real wall the dome ring has.
 
 This value is the PCBWay SLS minimum. It is written out and not read from
 FAB_MIN_WALL, because the insert is an SLS part whatever FAB_PROCESS says."""
+RING_LOBE_POCKET_TOP = 0.40
+"""Gap from the top of a part to the roof of its pocket in the dome ring.
+
+If the bond of the insert fails, the insert falls until the dome reaches the
+LEDs. That fall is less than RING_LOBE_GAP. A gap of
+PCBWAY_ASSEMBLY_CLEARANCE put the roof on Q2 before the dome reached the
+LEDs. This gap is larger than RING_LOBE_GAP, so the LEDs stop the insert and
+the roof stays off the part.
+
+The roof over the part is then thinner than RING_LOBE_WALL.
+led_ring_lobe_pockets() holds it to FAB_MIN_WALL of FAB_PROCESS. The sides of
+the pocket keep PCBWAY_ASSEMBLY_CLEARANCE."""
 RING_LOBE_FIT = 0.25
 """Clearance between the dome ring and the front shell outside the flange rim.
 

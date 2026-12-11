@@ -1622,57 +1622,64 @@ LOBE_END_CHAMFER_LAP = 0.05
 """Distance that each plan face of _lobe_end_chamfers() reaches back into its
 arc, so the chamfer overlaps the arc and does not only touch it."""
 
+LOBE_END_CHAMFER_RUN = 0.3
+"""Distance that each plan face of _lobe_end_chamfers() runs on past
+_lobe_clip(), so the clip cuts the chamfer and no edge lies on the clip."""
+
+
+def _lobe_end_leg(bearing):
+    """Leg of the chamfer of _lobe_end_chamfers() at the arc end on
+    `bearing`: the width of the end face from the flange rim out to
+    _lobe_clip()."""
+    room = min(
+        led_ring_clip_reach(bearing % math.tau) - params.PCBWAY_ASSEMBLY_CLEARANCE,
+        led_ring_lobe_outer_r(),
+    )
+    return max(room - led_ring_flange_outer_r(), 0.0)
+
 
 def _lobe_end_turn():
-    """Angle that the chamfer of _lobe_end_chamfers() carries each arc of the
-    dome ring past its end, inside the flange rim."""
-    return max(params.RING_LOBE_END_CHAMFER, 0.0) / led_ring_flange_outer_r()
+    """Largest angle that a chamfer of _lobe_end_chamfers() carries an arc of
+    the dome ring past its end, inside the flange rim."""
+    rim = led_ring_flange_outer_r()
+    return max(
+        _lobe_end_leg(bearing) / rim
+        for extent in led_ring_lobe_extents()
+        for bearing in extent
+    )
 
 
 def _lobe_end_chamfers(extent):
     """[Face]: the plan of the chamfer in the corner between each end of an
-    arc of the dome ring and the flange rim, leg RING_LOBE_END_CHAMFER.
+    arc of the dome ring and the flange rim.
 
     The end of an arc is a radial plane, and it met the plumb face of the
-    flange rim in a sharp inside corner. Outside the rim, each face is a
-    triangle past the end of the arc. Inside the rim, the face carries the
-    arc on by _lobe_end_turn(), so the chamfer has the ring behind it under
-    the flange too. Without that, the chamfer ended under the flange in a
-    free edge on the rim's radius."""
+    flange rim in a sharp inside corner. The chamfer runs at 45 degrees from
+    the rim to the face of _lobe_clip(), with _lobe_end_leg() on each side.
+    So no strip of the end plane stays between the chamfer and the clip.
+    Inside the rim, the face carries the arc on by that leg, so the chamfer
+    has the ring behind it under the flange too. Without that, the chamfer
+    ended under the flange in a free edge on the rim's radius."""
     wx, wy = board.wheel_center()
-    leg = params.RING_LOBE_END_CHAMFER
-    if leg <= 0:
-        return []
     rim = led_ring_flange_outer_r()
-    lap = LOBE_END_CHAMFER_LAP
 
     def at(r, a):
         return wx + r * math.cos(a), wy + r * math.sin(a)
 
     out = []
     for bearing, side in ((extent[0], -1), (extent[1], 1)):
-        room = min(
-            led_ring_clip_reach(bearing % math.tau) - params.PCBWAY_ASSEMBLY_CLEARANCE,
-            led_ring_lobe_outer_r(),
-        )
-        if rim + leg + lap >= room:
-            raise ValueError(
-                f"the chamfer at the dome ring's end at "
-                f"{math.degrees(bearing) % 360:.1f} degrees reaches "
-                f"{rim + leg:.2f} from the wheel axis, past the end face at "
-                f"{room:.2f}: lower RING_LOBE_END_CHAMFER {leg:.2f}"
-            )
-        far = bearing + side * _lobe_end_turn()
-        back = bearing - side * lap / rim
+        leg = _lobe_end_leg(bearing)
+        if leg <= 0:
+            continue
+        x0, y0 = at(rim, bearing + side * leg / rim)
+        x1, y1 = at(rim + leg, bearing)
+        scale = 1 + LOBE_END_CHAMFER_RUN / math.hypot(x1 - x0, y1 - y0)
+        ex, ey = x0 + (x1 - x0) * scale, y0 + (y1 - y0) * scale
+        reach = math.hypot(ex - wx, ey - wy)
+        back = math.atan2(ey - wy, ex - wx) - side * LOBE_END_CHAMFER_LAP / rim
         with BuildSketch() as sketch:
             with BuildLine():
-                Polyline(
-                    at(rim + leg, bearing),
-                    at(rim + leg, back),
-                    (wx, wy),
-                    at(rim, far),
-                    close=True,
-                )
+                Polyline((ex, ey), at(reach, back), (wx, wy), (x0, y0), close=True)
             make_face()
         out.append(sketch.sketch.faces()[0])
     return out
@@ -1711,7 +1718,9 @@ def _lobe_solid(extent, path, corners=False):
     body = _isect(body, _slab(_lobe_clip(), low, high))
     if corners and end - start < math.tau - 1e-9:
         for face in _lobe_end_chamfers(extent):
-            body = _fuse(body, _isect(full, _slab(face, low, high)))
+            corner = _isect(full, _slab(face, low, high))
+            corner = _isect(corner, _slab(_lobe_clip(), low, high))
+            body = _fuse(body, corner)
     return body
 
 

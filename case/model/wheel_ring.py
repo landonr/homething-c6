@@ -754,10 +754,11 @@ def _lobe_lands(flange=False):
         corner = max(0.0, inner * math.tan(near) - LOBE_LAND_STEP)
         under = led_ring_lobe_dome_z(min(rim, math.hypot(inner, corner)))
         # On the two-part insert, _lobe_end_chamfers() carries each arc on
-        # by _lobe_end_turn(), so the flat must start past that end too.
+        # by _lobe_end_turn(), and _lobe_end_ramps() by as much again, so the
+        # flat must start past both.
         if flange:
             corner = max(
-                0.0, inner * math.tan(near - _lobe_end_turn()) - LOBE_LAND_STEP
+                0.0, inner * math.tan(near - 2 * _lobe_end_turn()) - LOBE_LAND_STEP
             )
         cap = led_ring_lobe_dome_z(min(rim, math.hypot(inner, corner)))
         if led_ring_lobe_flat() - under < least - 1e-9:
@@ -1685,6 +1686,51 @@ def _lobe_end_chamfers(extent):
     return out
 
 
+def _lobe_end_ramps(extent):
+    """[Solid]: the room of the chamfer under the flange at each end of an
+    arc of the dome ring, inside the flange rim.
+
+    _lobe_end_chamfers() carries each arc on under the flange to a radial
+    end plane, which met the flange's underside in a sharp inside corner.
+    Each room holds a 45 degree chamfer in that corner, with _lobe_end_leg()
+    along the underside and down the end plane. _lobe_solid() fills it with
+    the ring's own section, so the dome stays under the chamfer."""
+    wx, wy = board.wheel_center()
+    rim = led_ring_flange_outer_r()
+    under = led_ring_flange_z()[0]
+    lap = LOBE_END_CHAMFER_LAP
+    with BuildSketch() as disc:
+        with Locations((wx, wy)):
+            Circle(rim)
+    out = []
+    for bearing, side in ((extent[0], -1), (extent[1], 1)):
+        leg = _lobe_end_leg(bearing)
+        if leg <= 0:
+            continue
+        far = bearing + side * leg / rim
+        out_x, out_y = math.cos(far), math.sin(far)
+        plane = Plane(
+            origin=(wx, wy, 0),
+            x_dir=(-side * out_y, side * out_x, 0),
+            z_dir=(side * out_x, side * out_y, 0),
+        )
+        with BuildSketch(plane) as section:
+            with BuildLine():
+                Polyline(
+                    (-lap, under - leg - lap),
+                    (leg, under),
+                    (leg, under + lap),
+                    (-lap, under + lap),
+                    close=True,
+                )
+            make_face()
+        prism = extrude(
+            section.sketch.faces()[0], amount=rim + 1, dir=(out_x, out_y, 0)
+        )
+        out.append(_isect(prism, _slab(disc.sketch.faces()[0], under - leg - 1, under + 1)))
+    return out
+
+
 def _lobe_solid(extent, path, corners=False):
     """One arc of the dome ring, or its fill: the (r, z) section `path`
     revolved about the wheel axis and cut to the plan wedge of `extent` and
@@ -1721,6 +1767,8 @@ def _lobe_solid(extent, path, corners=False):
             corner = _isect(full, _slab(face, low, high))
             corner = _isect(corner, _slab(_lobe_clip(), low, high))
             body = _fuse(body, corner)
+        for room in _lobe_end_ramps(extent):
+            body = _fuse(body, _isect(full, room))
     return body
 
 

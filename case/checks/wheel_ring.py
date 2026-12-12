@@ -881,9 +881,8 @@ def led_ring_flange_fit(front, insert, pad, caps):
         def off(bearing):
             return abs((angle - bearing + math.pi) % math.tau - math.pi)
 
-        # Under the flange, each arc runs on past its end behind the chamfers
-        # of _lobe_end_chamfers() and _lobe_end_ramps().
-        carried = 2 * wheel_ring_model._lobe_end_turn() + CONTOUR_END_MARGIN
+        # Each arc runs on past its end, see _lobe_end_bearing().
+        carried = wheel_ring_model._lobe_end_turn() + CONTOUR_END_MARGIN
         if any(
             min(off(s0), off(s1)) < CONTOUR_END_MARGIN
             or (s0 - angle) % math.tau < carried

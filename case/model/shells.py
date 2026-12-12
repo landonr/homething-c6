@@ -234,13 +234,14 @@ def side_catch_relief_top():
 
 
 def side_catch_bottom():
-    """Pocket bottom, SIDE_CATCH_LOWER_LAND above the built support relief.
+    """Bottom of the pocket floor, SIDE_CATCH_LOWER_LAND above the built
+    support relief. The release ramp runs down from here to the skirt face.
 
     The pocket sits as low as that lower lip allows, so the skirt land above it
     stays long."""
     z0 = side_catch_relief_top() + params.SIDE_CATCH_LOWER_LAND
     land = SHELL_SEAM - (z0 + params.SIDE_CATCH_H)
-    if land < params.SIDE_CATCH_UPPER_LAND_MIN:
+    if land + 1e-9 < params.SIDE_CATCH_UPPER_LAND_MIN:
         raise ValueError(
             f"side catch pocket leaves {land:.3f} of skirt above it, below "
             f"SIDE_CATCH_UPPER_LAND_MIN {params.SIDE_CATCH_UPPER_LAND_MIN}"
@@ -257,131 +258,181 @@ def _side_catch_clear_of_relief(z, what):
         )
 
 
+def _side_catch_slope():
+    angle = params.SIDE_CATCH_FLANK_ANGLE
+    if not 0 < angle < 90:
+        raise ValueError("SIDE_CATCH_FLANK_ANGLE must be between 0 and 90 degrees")
+    return math.tan(math.radians(angle))
+
+
+def side_catch_ramp_rises():
+    """Heights of the two ramps that the front skirt carries for a side rib:
+    the lead-in on the skirt's bottom edge, then the release ramp from the
+    skirt face to the pocket floor. Both are cuts, so neither one is a thin
+    printed feature."""
+    slope = _side_catch_slope()
+    ramp = params.SIDE_CATCH_RAMP
+    engage = params.SIDE_CATCH_D - params.SKIRT_FIT
+    if ramp <= engage + 1e-9:
+        raise ValueError(
+            f"SIDE_CATCH_RAMP {ramp:.2f} is not more than the rib's "
+            f"{engage:.2f} reach past the skirt face, so the skirt's bottom "
+            "edge lands flat on the rib top"
+        )
+    lead = ramp / slope
+    release = params.SIDE_CATCH_POCKET_DEPTH / slope
+    flat = params.SIDE_CATCH_LOWER_LAND - lead - release
+    if flat + 1e-9 < params.PCBWAY_MIN_FEATURE:
+        raise ValueError(
+            f"the two side catch ramps leave {flat:.3f} of flat face on the "
+            f"lower lip, under PCBWAY_MIN_FEATURE {params.PCBWAY_MIN_FEATURE}"
+        )
+    return lead, release
+
+
+def _side_catch_section(points, length):
+    """A prism along the seam at the catch station from (x, z) section points."""
+    plane = Plane(origin=(0, side_catch_y(), 0), x_dir=(1, 0, 0), z_dir=(0, -1, 0))
+    return extrude(plane * Polygon(*points, align=None), amount=length / 2, both=True)
+
+
 def side_catch_pockets():
-    """Blind rounded pockets with a bevel all around each exterior mouth."""
+    """Blind pockets, each one plain prism along the seam. The section has a
+    flat floor, a flat top, and one release ramp that runs from the skirt face
+    to the floor. The pocket has no round, no bevel and no step, so it has no
+    small detail to print."""
     box = board.board_profile().bounding_box()
     z0 = side_catch_bottom()
-    if z0 + params.SIDE_CATCH_H >= SHELL_SEAM:
+    z1 = z0 + params.SIDE_CATCH_H
+    if z1 >= SHELL_SEAM:
         raise ValueError("side catch pocket reaches the top of the skirt")
-    _side_catch_clear_of_relief(z0, "pocket bottom")
-    bevel = params.SIDE_CATCH_POCKET_CHAMFER
-    if not 0 < bevel < min(params.SIDE_CATCH_R, params.SIDE_CATCH_H / 2):
-        raise ValueError("side catch pocket chamfer does not fit its rounded profile")
+    depth = params.SIDE_CATCH_POCKET_DEPTH
+    wall = SKIRT_OUT - depth - STIFFENED_WALL
+    if wall + 1e-9 < params.SIDE_CATCH_WALL_MIN:
+        raise ValueError(
+            f"side catch pocket leaves {wall:.3f} of skirt behind its floor, "
+            f"under SIDE_CATCH_WALL_MIN {params.SIDE_CATCH_WALL_MIN}"
+        )
+    _, release = side_catch_ramp_rises()
+    _side_catch_clear_of_relief(z0 - release, "release ramp bottom")
     out = []
     for side, edge in ((-1, box.min.X), (1, box.max.X)):
-        def profile(radial, inset):
-            plane = Plane(
-                origin=(edge + side * radial, side_catch_y(), z0 + params.SIDE_CATCH_H / 2),
-                x_dir=(0, 1, 0), z_dir=(side, 0, 0),
-            )
-            return plane * RectangleRounded(
-                params.SIDE_CATCH_W - 2 * inset,
-                params.SIDE_CATCH_H - 2 * inset,
-                params.SIDE_CATCH_R - inset,
-            )
-
-        out.append(loft(
+        # The ramp and the top run on past the skirt face, the ramp on its
+        # own slope.
+        out.append(_side_catch_section(
             [
-                profile(SKIRT_OUT + MERGE, 0),
-                profile(SKIRT_OUT + 0.02, 0),
-                profile(SKIRT_OUT - params.SIDE_CATCH_POCKET_DEPTH, bevel),
+                (edge + side * (SKIRT_OUT + MERGE), z0 - release * (1 + MERGE / depth)),
+                (edge + side * (SKIRT_OUT - depth), z0),
+                (edge + side * (SKIRT_OUT - depth), z1),
+                (edge + side * (SKIRT_OUT + MERGE), z1),
             ],
-            ruled=True,
+            params.SIDE_CATCH_W,
         ))
     return out
 
 
-DETENT_EDGE = 0.1
-"""Radial width a side detent keeps at its bottom and top edges, so the ruled
-loft of its wedge has no zero-width section."""
+def side_catch_lead_ins():
+    """Lead-in ramps on the front skirt's bottom outer edge under each side
+    catch, as long as the pocket. The square rib has no ramp of its own, so
+    this ramp spreads the two walls as the skirt goes down over the rib."""
+    box = board.board_profile().bounding_box()
+    ramp = params.SIDE_CATCH_RAMP
+    rise, _ = side_catch_ramp_rises()
+    z0 = side_catch_relief_top()
+    y = side_catch_y()
+    y0, y1 = y - params.SIDE_CATCH_W / 2, y + params.SIDE_CATCH_W / 2
+    for cut in front_support_cuts():
+        span = cut.bounding_box()
+        if span.min.Y < y1 and span.max.Y > y0 and not (
+            span.min.Y < y0 - 1 and span.max.Y > y1 + 1
+        ):
+            raise ValueError(
+                "a support relief ends under a side catch, so the skirt has no "
+                "flat bottom edge for the lead-in over SIDE_CATCH_W"
+            )
+    # Only just under the relief top: the skirt can stand again lower down.
+    below = 0.05
+    out = []
+    for side, edge in ((-1, box.min.X), (1, box.max.X)):
+        out.append(_side_catch_section(
+            [
+                (edge + side * (SKIRT_OUT - ramp * (1 + below / rise)), z0 - below),
+                (edge + side * (SKIRT_OUT + MERGE), z0 + rise * (1 + MERGE / ramp)),
+                (edge + side * (SKIRT_OUT + MERGE), z0 - below),
+            ],
+            params.SIDE_CATCH_W,
+        ))
+    return out
 
 
 def side_catch_detent_z():
-    """Bottom, tip-land bottom, tip-land top and top of each side detent.
+    """Bottom and top of each side rib.
 
-    The lower flank crosses the pocket's lower mouth edge SIDE_CATCH_PRELOAD
-    inside the skirt face, which sets every height here. The height itself
-    comes from the flank angle, not from the pocket."""
-    angle = params.SIDE_CATCH_FLANK_ANGLE
-    if not 0 < angle < 90:
-        raise ValueError("SIDE_CATCH_FLANK_ANGLE must be between 0 and 90 degrees")
-    slope = math.tan(math.radians(angle))
+    Its lower tip corner stands SIDE_CATCH_PRELOAD, measured radially, inside
+    the release ramp. That sets the bottom. SIDE_CATCH_LAND_H sets the
+    height."""
     depth = params.SIDE_CATCH_D
-    land = params.SIDE_CATCH_LAND_H
+    height = params.SIDE_CATCH_LAND_H
     preload = params.SIDE_CATCH_PRELOAD
     engage = depth - params.SKIRT_FIT
-    if not DETENT_EDGE < depth:
-        raise ValueError("SIDE_CATCH_D leaves the side detent no flank")
-    if land <= 0:
-        raise ValueError("SIDE_CATCH_LAND_H must be above zero")
+    for name, value in (("SIDE_CATCH_D", depth), ("SIDE_CATCH_LAND_H", height)):
+        if value + 1e-9 < params.PCBWAY_MIN_FEATURE:
+            raise ValueError(
+                f"{name} {value} is under PCBWAY_MIN_FEATURE "
+                f"{params.PCBWAY_MIN_FEATURE}, so the rib can fail to print"
+            )
     if not 0 < preload < engage:
         raise ValueError(
             f"SIDE_CATCH_PRELOAD {preload} must be above zero and below the "
-            f"detent's {engage:.2f} reach past the skirt face"
+            f"rib's {engage:.2f} reach past the skirt face"
         )
     floor_gap = params.SIDE_CATCH_POCKET_DEPTH - engage
     if floor_gap + 1e-9 < params.PCBWAY_ASSEMBLY_CLEARANCE:
-        raise ValueError(f"side catch detent tip clears the pocket floor by only {floor_gap:.3f} mm")
+        raise ValueError(f"side catch rib tip clears the pocket floor by only {floor_gap:.3f} mm")
     pocket0 = side_catch_bottom()
     pocket1 = pocket0 + params.SIDE_CATCH_H
-    land0 = pocket0 + (engage - preload) / slope
-    land1 = land0 + land
-    rise = (depth - DETENT_EDGE) / slope
-    crossing = land1 + engage / slope
-    if crossing > pocket1 - params.SIDE_CATCH_FIT:
+    z0 = pocket0 - (preload + floor_gap) / _side_catch_slope()
+    z1 = z0 + height
+    if z1 > pocket1 - params.SIDE_CATCH_FIT + 1e-9:
         raise ValueError(
-            f"side detent's upper flank meets the skirt face at z {crossing:.3f}, "
-            f"within SIDE_CATCH_FIT of the pocket top {pocket1:.3f}"
+            f"side rib top at z {z1:.3f} is within SIDE_CATCH_FIT of the "
+            f"pocket top at {pocket1:.3f}"
         )
-    return land0 - rise, land0, land1, land1 + rise
+    return z0, z1
 
 
 def side_catch_detent_centre():
-    """Height of each side detent's tip land, where it stands deepest."""
-    _, land0, land1, _ = side_catch_detent_z()
-    return (land0 + land1) / 2
+    """Mid-height of each side rib."""
+    z0, z1 = side_catch_detent_z()
+    return (z0 + z1) / 2
 
 
 def side_catch_detents():
-    """Back-lap detents that ramp at SIDE_CATCH_FLANK_ANGLE on the insertion
-    and release sides. The release flank bears on the pocket's lower lip under
-    a light preload, so the catch holds the seam closed."""
+    """Ribs on the back lap, one for each side catch. A rib is a square
+    prism with no chamfer, so its tip face has the full rib height. The
+    lead-in on the skirt guides the skirt over it. Its lower tip corner bears
+    on the release ramp of the pocket under a light preload, so the catch
+    holds the seam closed."""
     box = board.board_profile().bounding_box()
-    z0, land0, land1, z1 = side_catch_detent_z()
-    _side_catch_clear_of_relief(z0, "detent bottom edge")
+    z0, z1 = side_catch_detent_z()
+    _side_catch_clear_of_relief(z0, "rib bottom")
     depth = params.SIDE_CATCH_D
-    fit = params.SIDE_CATCH_FIT
-    # Stop FIT short of the pocket's rounded ends. The release flank must bear
-    # on the straight lower lip only: past it the lip curls up and buries the
-    # tip, which is the hard stop FIT exists to prevent.
-    length = params.SIDE_CATCH_W - 2 * (params.SIDE_CATCH_R + fit)
-    radius = max(params.SIDE_CATCH_R - fit, 0.1)
-    if not radius < min(length, z1 - z0) / 2:
-        raise ValueError("side detent corner radius does not fit its profile")
-    y = side_catch_y()
+    length = params.SIDE_CATCH_W - 2 * params.SIDE_CATCH_FIT
+    if length + 1e-9 < params.PCBWAY_MIN_FEATURE:
+        raise ValueError("side rib is shorter than PCBWAY_MIN_FEATURE")
     out = []
     for side, edge in ((-1, box.min.X), (1, box.max.X)):
-        base = edge + side * LAP_IN
-        tip = base - side * depth
-        plane = Plane(
-            origin=((base + tip) / 2, y, (z0 + z1) / 2),
-            x_dir=(0, 1, 0), z_dir=(-side, 0, 0),
-        )
-        profile = plane * RectangleRounded(length, z1 - z0, radius)
-        prism = extrude(profile, amount=depth / 2 + MERGE, both=True)
-        rim = base - side * DETENT_EDGE / 2
-        wedge = loft(
+        base = edge + side * (LAP_IN + MERGE)
+        tip = edge + side * (LAP_IN - depth)
+        out.append(_side_catch_section(
             [
-                Pos(rim, y, z0) * Rectangle(DETENT_EDGE, params.SIDE_CATCH_W + 2),
-                Pos((base + tip) / 2, y, land0)
-                * Rectangle(depth, params.SIDE_CATCH_W + 2),
-                Pos((base + tip) / 2, y, land1)
-                * Rectangle(depth, params.SIDE_CATCH_W + 2),
-                Pos(rim, y, z1) * Rectangle(DETENT_EDGE, params.SIDE_CATCH_W + 2),
+                (base, z0),
+                (tip, z0),
+                (tip, z1),
+                (base, z1),
             ],
-            ruled=True,
-        )
-        out.append(_isect(prism, wedge))
+            length,
+        ))
     return out
 
 
@@ -686,6 +737,7 @@ def _front_cuts(fdm):
         end_screw_pilot(),
         *catch_windows(),
         *side_catch_pockets(),
+        *side_catch_lead_ins(),
         mic_bore(fdm),
         *keys,
         keypad_outline_groove() if fdm else keypad_recess_cut(),

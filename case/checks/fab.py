@@ -121,8 +121,6 @@ ACCEPTED = {
     (BACK, "emitter_bore"): (None, 0.4, KNIFE + ", at the emitter bore edge"),
     (BACK, "catch_detents.+x"): (None, 0.3, KNIFE + ", at an edge of the detent"),
     (BACK, "catch_detents.-x"): (None, 0.3, KNIFE + ", at an edge of the detent"),
-    (BACK, "side_catch_detents.+x"): (None, 0.3, KNIFE + ", at an edge of the detent"),
-    (BACK, "side_catch_detents.-x"): (None, 0.3, KNIFE + ", at an edge of the detent"),
     (INSERT, "ring_insert"): (
         None, 2.4,
         KNIFE + ", at the outer rim of a dome, where an arc's outer face meets"

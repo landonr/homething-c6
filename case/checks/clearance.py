@@ -3,6 +3,7 @@
 import functools
 import math
 
+from build123d import Vertex
 from rtree.index import Index, Property
 
 import cache
@@ -14,6 +15,10 @@ DISTANCE_TOLERANCE = 1e-6
 
 CONTACT_GAP = 1e-3
 """A face pair nearer than this is part of a contact, not a gap beside one."""
+
+SEAT_TANGENT = 0.1
+"""Largest cosine between a reading and a face normal that still counts as a
+reading along that face."""
 
 
 def _box_gap(first, second):
@@ -110,15 +115,42 @@ def _clearance_distance(first, second, first_box, second_box, minimum):
     return closest
 
 
+def _along_seat(first, second, first_face, second_face, on_first, on_second):
+    """Tell if a reading runs along a seat and does not cross a gap.
+
+    A seat surface can be several faces. A wall that meets the seat touches
+    one of them, and its edge reads a distance to the next one, along the
+    seat. In such a reading, one end touches the other part, and the reading
+    is tangent to the face that holds the opposite end. A reading across a
+    gap is not tangent to a face of the other part.
+    """
+    direction = (on_second - on_first).normalized()
+    for witness, other, face, at in (
+        (on_first, second, second_face, on_second),
+        (on_second, first, first_face, on_first),
+    ):
+        if abs(face.normal_at(at).dot(direction)) > SEAT_TANGENT:
+            continue
+        if Vertex(*witness).distance_to(other) <= CONTACT_GAP:
+            return True
+    return False
+
+
 def _gaps_beside_contact(first, second, minimum):
+    # _candidate_faces() gives the faces of the part with fewer faces first.
+    if len(_indexed_faces(first)[0]) > len(_indexed_faces(second)[0]):
+        first, second = second, first
     readings = []
     for _, first_face, second_face in _candidate_faces(first, second, minimum):
         gap, on_first, on_second = first_face.distance_to_with_closest_points(second_face)
         point = tuple((on_first + on_second) / 2)
         if not all(math.isfinite(value) for value in (gap, *point)) or gap < 0:
             raise ValueError("CAD returned an invalid distance or witness point")
-        if CONTACT_GAP < gap and gap + DISTANCE_TOLERANCE < minimum:
-            readings.append((gap, point))
+        if not CONTACT_GAP < gap or gap + DISTANCE_TOLERANCE >= minimum:
+            continue
+        if _along_seat(first, second, first_face, second_face, on_first, on_second):
+            continue
+        readings.append((gap, point))
     return sorted(readings)
 
 
@@ -160,7 +192,8 @@ def gaps_beside_contact(first, second, minimum):
     close region of the same pair. This reads each face pair by itself. It
     keeps a face pair that stands more than CONTACT_GAP apart and less than
     the minimum. A face pair that touches at one place reads as contact for
-    its full area.
+    its full area. A reading that runs along the seat, from a contact to the
+    next face of the same seat surface, is not a gap.
     """
     if not first or not second:
         raise ValueError("Missing solid")

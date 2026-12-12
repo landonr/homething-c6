@@ -176,6 +176,7 @@ from .wheel_ring import (
     led_ring,
     led_ring_fit,
     led_ring_flange_fit,
+    led_ring_web,
     light_path,
     pressed_caps_clear_lobes,
     rotation_clearance,
@@ -254,8 +255,8 @@ class Solids:
         return case.led_ring_insert()
 
     @functools.cached_property
-    def ring_insert_footless(self):
-        return case.led_ring_insert(feet=False, flange=False)
+    def ring_insert_flangeless(self):
+        return case.led_ring_insert(flange=False)
 
     @functools.cached_property
     def front_with_ring(self):
@@ -741,12 +742,12 @@ def _ir_end_lap_wall(s):
 @_check("shells")
 def _one_piece_front(s):
     problems, readings = one_piece_front(
-        s.front, s.ring_insert_footless, s.front_one_piece
+        s.front, s.ring_insert_flangeless, s.front_one_piece
     )
     return _report(
         problems,
         f"the one-piece front is one solid with one shell and holds every "
-        f"point of the recessed front and the footless ring insert on "
+        f"point of the recessed front and the ring insert without its flange on "
         f"{readings['rays']} rays. {readings['held']} runs of the insert's "
         f"loft stand off it, the furthest by {readings['worst']:.3f}, inside "
         f"ONE_PIECE_TOL",
@@ -792,6 +793,12 @@ def _light_path(s):
         "every LED has an open pad and open air over it, solid insert over its "
         "dome and through the band, with no shell roof left in between",
     )
+
+
+@_check("wheel_ring")
+def _led_ring_web(s):
+    problems, line = led_ring_web(s.ring_insert)
+    return _report(problems, line)
 
 
 @_check("wheel_ring")
@@ -1702,7 +1709,7 @@ _FEATURE_SOLIDS = {
     "mic": ("front",),
     "shells": (
         "front", "front_fdm", "front_one_piece", "back", "back_one_piece",
-        "led_ring_insert_footless", "window",
+        "led_ring_insert_flangeless", "window",
     ),
     "support": ("back",),
     "usb": ("front", "front_fdm", "back"),
@@ -1751,8 +1758,8 @@ _CACHED_SOLIDS = {
     "front_blank": lambda: [functools.partial(case.front_blank)],
     "front_blank_fdm": lambda: [functools.partial(case.front_blank, fdm=True)],
     "led_ring_insert": lambda: [functools.partial(case.led_ring_insert)],
-    "led_ring_insert_footless": lambda: [
-        functools.partial(case.led_ring_insert, feet=False, flange=False)
+    "led_ring_insert_flangeless": lambda: [
+        functools.partial(case.led_ring_insert, flange=False)
     ],
     "pad": lambda: [functools.partial(case.button_pad)],
     "pad_fdm": lambda: [functools.partial(case.button_pad, fdm=True)],

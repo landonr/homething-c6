@@ -942,32 +942,12 @@ led_ring_face_r().
 The FDM front keeps a real channel under a real roof, and its depth is
 FDM_LED_RING_DEPTH_RATIO of this depth over CAVITY_FRONT. So a change here
 moves the FDM front alone."""
-RING_FOOT_W = 4.0
-"""Width of each foot under the ring insert, across its own bearing, at the
-foot's mid radius. Each foot is a sector of the band, so its sides are radial.
-
-Wide enough to carry the part without being a pin, and narrow enough to stay
-clear of the LEDs either side of it. Each foot sits midway between two of
-them, so half this plus the LED body has to fit in half the gap."""
-RING_FOOT_GAP = 0.3
-"""How far the ring insert's feet stop above the board.
-
-They are a limit on how far the part can drop, not a seat it rests on. A foot
-cut to land on the board would have to answer for the board's own float on its
-ledges and for the SLS tolerance on both parts, and the way that stack falls is
-what decides whether the ring sits flush or stands proud of the face. Adhesive
-is what holds it flush, the way it holds the IR window. These only catch it.
-
-So the gap is deliberate: at rest nothing touches, and the feet come into play
-only if the bond lets go. Then the ring drops this far and stops, instead of
-dropping onto the ENC1 flange. The board reads a little lower than BOARD_TOP in
-the STEP assembly, so the built gap is a little larger than this."""
 RING_INSERT_FACE_FIT = 0.25
 """Radial clearance from the separate ring insert to the front shell bore.
 
 The same clearance applies around the full joint. Adhesive holds the insert
 flush with the front face."""
-RING_FLANGE_OVERLAP = 1.05
+RING_FLANGE_OVERLAP = 1.10
 """Radial overlap beyond the face bore. The flange blocks view of the PCB.
 
 The flange lip stands this value plus RING_INSERT_FACE_FIT past the band's
@@ -979,6 +959,10 @@ ring falls from the flange top to that flat just outside the flange rim. The
 dome under that step must keep RING_LOBE_WALL, and led_ring_lobe_roof()
 measures it. At 0.80, the step stood over a higher part of the dome, and the
 roof was 0.90. This value moves the step out to where the dome is lower.
+
+The step is a chamfer, see RING_LOBE_FIT. At 1.05 the roof under the chamfer
+was 1.00 less 0.003. A larger value than this one does not make the roof
+thicker, because the least roof is then under the flat top.
 
 The flange rises through the front skirt to go in. Beside the wheel on the X
 axis, the board edge is near the wheel, so the relief cuts into the skirt
@@ -1013,16 +997,41 @@ deeper base gives the front more wall over the relief. At this depth, that
 wall is the 1.00 mm wall that PCBWay asked for.
 
 A deeper base also takes the flange top nearer to the dome under the band.
-RING_FLANGE_WEB_MARGIN keeps the wall at that corner. The base must stay
-clear of the LEDs and stand on the feet."""
-RING_FLANGE_WEB_MARGIN = 0.02
-"""Wall over FAB_MIN_WALL that the flange keeps between its underside and the
-corner of the band and the flange top.
+RING_FLANGE_WEB keeps the wall at that corner. The base must stay clear of the
+LEDs."""
+RING_FLANGE_WEB = 1.00
+"""Least wall between the dome on the insert's underside and the corner where
+the band's outer face meets the flange top.
 
-The dome under the flange comes nearest to the insert's top at that corner.
-Near the corner, the dome goes round it on an arc at FAB_MIN_WALL plus this
-value. checks/fab.py reads walls by rays from the surface, and this value
-keeps that reading off the limit."""
+The dome comes nearest to the insert's top at that corner. Near the corner,
+the dome goes round it on an arc of this radius plus RING_FLANGE_WEB_MARGIN.
+
+It is the 1.00 mm wall that PCBWay asked for on this part. PCBWay measured
+0.82 and 0.86 there when the arc followed FAB_MIN_WALL for SLA. The value is
+written out and not read from FAB_MIN_WALL, so a change of FAB_PROCESS cannot
+make the wall thinner. See RING_LOBE_WALL."""
+RING_FLANGE_WEB_MARGIN = 0.02
+"""Wall over RING_FLANGE_WEB that the web arc keeps.
+
+It has two functions. A measurement by rays from the surface reads a little
+under the true wall, and this value keeps that reading off the limit. The
+flange is RING_FLANGE_T thick under the corner, which is also 1.00. With this
+value, the arc crosses the flange base at an angle. At zero, the arc is
+tangent to the flange base, and two faces that touch on a tangent line mesh
+torn.
+
+Between two arcs of the dome ring, the wall straight under the corner is
+RING_FLANGE_T. Along an arc, the dome stands this value under the flange
+base there."""
+RING_FLANGE_WEB_ROUND = 0.5
+"""Radius of the round that fills the groove where the dome meets the web arc.
+
+The dome rises toward the band, and the web arc falls away from it round the
+corner. So the two meet in a groove on the insert's underside. This round is
+tangent to both. It only adds material, so RING_FLANGE_WEB does not change.
+Its top stands beside the corner, under the flange top, and takes less than a
+micrometre of RING_FLANGE_WEB_MARGIN there. At zero, the groove stays as one
+sharp edge."""
 RING_FLANGE_LOFT_CLEARANCE = 0.05
 """Radial offset of the faceted band step outside the flange's inner cylinder.
 
@@ -1071,9 +1080,9 @@ rim radius that leaves exactly this much there, rather than taking the rim off
 a radial clearance and reading what that happens to give. So this value is the
 built clearance and not a floor under it.
 
-It is RING_FOOT_GAP, the same air the feet keep over the board. Both answer for
-the same stack: the board's own float on its ledges, and the SLS tolerance on
-the insert."""
+It answers for the board's own float on its ledges and for the SLS tolerance
+on the insert. If the insert's bond lets go, the part drops this far and the
+dome stops on the LEDs."""
 RING_LOBE_STRAIGHT = 0.85
 """How straight each dome runs, from a curve that meets the band's underside
 flat (zero) to a plain cone (one).
@@ -1102,14 +1111,26 @@ inward, so this is the one real wall the dome ring has.
 
 This value is the PCBWay SLS minimum. It is written out and not read from
 FAB_MIN_WALL, because the insert is an SLS part whatever FAB_PROCESS says."""
+RING_LOBE_POCKET_TOP = 0.40
+"""Gap from the top of a part to the roof of its pocket in the dome ring.
+
+If the bond of the insert fails, the insert falls until the dome reaches the
+LEDs. That fall is less than RING_LOBE_GAP. A gap of
+PCBWAY_ASSEMBLY_CLEARANCE put the roof on Q2 before the dome reached the
+LEDs. This gap is larger than RING_LOBE_GAP, so the LEDs stop the insert and
+the roof stays off the part.
+
+The roof over the part is then thinner than RING_LOBE_WALL.
+led_ring_lobe_pockets() holds it to FAB_MIN_WALL of FAB_PROCESS. The sides of
+the pocket keep PCBWAY_ASSEMBLY_CLEARANCE."""
 RING_LOBE_FIT = 0.25
 """Clearance between the dome ring and the front shell outside the flange rim.
 
-The flat top of the ring stands this far under the cavity ceiling. A round
-of this radius joins the flange rim to that flat. The relief stands
-PCBWAY_ASSEMBLY_CLEARANCE outside the rim, and the two values are equal. So
-the round is centred on the relief's bottom edge and keeps this clearance off
-it. The shell has no pocket over the ring."""
+The flat top of the ring stands this far under the cavity ceiling. A 45
+degree chamfer joins the flange rim to that flat. The relief stands
+PCBWAY_ASSEMBLY_CLEARANCE outside the rim, and the two values are equal. The
+chamfer is tangent to a circle of this radius on the relief's bottom edge, so
+it keeps this clearance off that edge. The shell has no pocket over the ring."""
 RING_LOBE_SHOULDER = 0.75
 """Leg of the 45 degree chamfer on the top outer corner of the dome ring.
 

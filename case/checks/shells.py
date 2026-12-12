@@ -23,7 +23,7 @@ reports clean.
 
 One-piece front: the recessed front with the ring insert fused in is one solid
 with one shell, so no void is closed inside it where the two parts met. It
-holds every point that the recessed front and the insert without its feet
+holds every point that the recessed front and the insert without its flange
 hold. Rays read both builds on the ring, on the dome ring and across the
 whole part.
 
@@ -1311,7 +1311,7 @@ def _one_piece_cover(front, insert, one_piece):
 
 def one_piece_front(front, insert, one_piece):
     """The one-piece front is one solid with one shell, and it holds every
-    point that the recessed front and the footless ring insert hold.
+    point that the recessed front and the ring insert without its flange hold.
 
     One shell is what proves that no closed void is left inside where the two
     parts met. The containment is read along rays: on each ray, the runs of

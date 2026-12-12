@@ -872,8 +872,7 @@ def front_shell(fdm=False, one_piece=False):
     of _front_cuts() that reach a fill, and those cuts run again.
 
     The arcs of the dome ring go in after every cut, so no cut changes them
-    and the dome stays as the insert has it. The feet stay out, because a
-    fused ring cannot come loose. Everything else is the recessed front's, so
+    and the dome stays as the insert has it. Everything else is the recessed front's, so
     a cap, a pad and a back shell fit it.
 
     Light reaches the face only through the part's own material, and the whole

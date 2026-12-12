@@ -124,11 +124,20 @@ ACCEPTED = {
     (BACK, "side_catch_detents.+x"): (None, 0.3, KNIFE + ", at an edge of the detent"),
     (BACK, "side_catch_detents.-x"): (None, 0.3, KNIFE + ", at an edge of the detent"),
     (INSERT, "ring_insert"): (
-        None, 2.4,
+        0.45, 2.4,
         KNIFE + ", at the outer rim of a dome, where an arc's outer face meets"
         "its rim land. The insert used to read 0.88 over 19.0 here, a real "
         "sheet between each dome and the step down from the flange over it, "
         "and RING_LOBE_STRAIGHT is what took it out. It also covers " + BORE
+        + ". The floor is for the wall under the ring's flat top at each arc "
+        "end of the two-part insert, where the land of _lobe_land_ramp() goes "
+        "on in a straight line to the flange rim. That wall thins to 0.48 at "
+        "the rim, over a strip as wide as RING_LOBE_WALL"
+    ),
+    (INSERT, "ring_insert.flange"): (
+        0.45, 1.0,
+        "the same wall at each arc end of the two-part insert, where the "
+        "land of _lobe_land_ramp() goes under the flange rim"
     ),
 }
 

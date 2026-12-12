@@ -787,42 +787,22 @@ def _lobe_lands(flange=False):
         ]
         fall = [(-y, z) for y, z in reversed(rise)]
         if flange:
-            flat_y, tip_y, dome_y, meet_y, top_y, top = _lobe_land_ramp(axis)
+            line_y, _, top_y, top = _lobe_land_ramp(axis)
             rise = [
                 (y, led_ring_lobe_dome_z(min(rim, math.hypot(inner, y))))
                 for y in (
-                    flat_y + (half - flat_y) * k / (LOBE_LAND_POINTS - 1)
+                    line_y + (half - line_y) * k / (LOBE_LAND_POINTS - 1)
                     for k in range(LOBE_LAND_POINTS)
                 )
             ]
             fall = [(-y, z) for y, z in reversed(rise)]
-            floor = rise[0][1]
-            climb = [
-                (
-                    y,
-                    led_ring_lobe_dome_z(min(rim, math.hypot(inner, y)))
-                    + LOBE_LAND_LIFT,
-                )
-                for y in (
-                    meet_y + (dome_y - meet_y) * k / (LOBE_LAND_POINTS - 1)
-                    for k in range(LOBE_LAND_POINTS)
-                )
-            ]
-            drop = [(-y, z) for y, z in reversed(climb)]
-            middle = None
+            middle = [fall[-1], (-top_y, top), (top_y, top), rise[0]]
         else:
             middle = [fall[-1], rise[0]]
         with BuildSketch(Plane.YZ) as sketch:
             with BuildLine():
                 Spline(*fall)
-                if middle:
-                    Polyline(*middle)
-                else:
-                    Polyline(fall[-1], (-tip_y, floor), drop[0])
-                    Spline(*drop)
-                    Polyline(drop[-1], (-top_y, top), (top_y, top), climb[0])
-                    Spline(*climb)
-                    Polyline(climb[-1], (tip_y, floor), rise[0])
+                Polyline(*middle)
                 Spline(*rise)
                 Polyline(rise[-1], (half, low), (-half, low), fall[0])
             make_face()
@@ -1653,13 +1633,8 @@ LOBE_END_LAP = 0.2
 stops, so the land cut goes through that underside and does not end on it."""
 
 LOBE_LAND_MARGIN = 0.05
-"""Wall that the flat of _lobe_land_ramp() keeps over FAB_MIN_WALL. A wall of
-exactly the minimum read as thin on the exported mesh."""
-
-LOBE_LAND_LIFT = 0.05
-"""Height of the land of _lobe_land_ramp() above the dome under the flange.
-A land on the dome itself was tangent to _flange_contour_cut(), and that cut
-then stopped the kernel."""
+"""Wall over FAB_MIN_WALL under the ring's flat top at the point where the
+land of _lobe_land_ramp() leaves the dome."""
 
 LOBE_END_RUN = 0.3
 """Distance along the face of _lobe_clip() from the top of that cut to the
@@ -1667,22 +1642,23 @@ end plane of an arc, so the end plane stands in the flange only."""
 
 
 def _lobe_land_ramp(axis):
-    """(flat_y, tip_y, dome_y, meet_y, top_y, top): the land of _lobe_lands()
-    past each arc end on the two-part insert, as distances from the X axis
-    along the face of _lobe_clip() on the side `axis`.
+    """(line_y, meet_y, top_y, top): the land of _lobe_lands() past each arc
+    end on the two-part insert, as distances from the X axis along the face
+    of _lobe_clip() on the side `axis`.
 
     Each arc runs on past its end, under the flange. Its land follows the
-    dome up to `flat_y`, where FAB_MIN_WALL of FAB_PROCESS plus
+    dome up to `line_y`, where FAB_MIN_WALL of FAB_PROCESS plus
     LOBE_LAND_MARGIN stays under the ring's flat top. From there the land is
-    flat to `tip_y`, where the clip face meets the flange rim. A land that
-    followed the dome there left a wall of 0.61 outside the rim.
+    one straight line on the dome's slope at that point. It goes under the
+    flange rim and meets the flange's underside at `meet_y`. So the land has
+    no flat and no step, and the arc has no end face and needs no chamfer.
 
-    Under the flange, the land rises at 45 degrees to the dome at `dome_y`,
-    then follows the dome, LOBE_LAND_LIFT above it, to `meet_y` on the
-    flange's underside. A land under the dome there left a foot of 0.76
-    between the dome and the clip face. So the land stays outside
-    _flange_contour_cut(), and the arc has no end face and needs no chamfer.
-    The cut goes on to `top_y`, at the height `top`."""
+    The wall under the flat top thins along the line, down to the flange
+    rim. The dome's slope falls toward the X axis, so the line stays above
+    the dome and outside _flange_contour_cut(). A land under the dome left a
+    foot of 0.76 between the dome and the clip face, and this function stops
+    if the line goes under the dome. The cut goes on along the line to
+    `top_y`, at the height `top`."""
     wall = params.RING_LOBE_WALL
     rim = led_ring_lobe_rim_r()
     room = led_ring_clip_reach(axis) - params.PCBWAY_ASSEMBLY_CLEARANCE
@@ -1691,41 +1667,42 @@ def _lobe_land_ramp(axis):
     least = params.FAB_MIN_WALL[params.FAB_PROCESS] + LOBE_LAND_MARGIN
     floor = led_ring_lobe_flat() - least
     half = math.sqrt(rim * rim - inner * inner)
-    edge = led_ring_flange_outer_r()
-    tip_y = math.sqrt(edge * edge - room * room) if edge > room else 0.0
 
     def dome(y):
         return led_ring_lobe_dome_z(min(rim, math.hypot(inner, y)))
 
-    def reach(over, lo=0.0, hi=half):
-        # Bisection for the distance where over() stops being true.
-        for _ in range(60):
-            mid = (lo + hi) / 2
-            if over(mid):
-                lo = mid
-            else:
-                hi = mid
-        return hi
-
-    flat_y = reach(lambda y: dome(y) > floor)
-    meet_y = reach(lambda y: dome(y) + LOBE_LAND_LIFT > under)
-    dome_y = reach(
-        lambda y: floor + tip_y - y > dome(y) + LOBE_LAND_LIFT, meet_y, tip_y
-    )
-    if not 0 < meet_y < dome_y < tip_y < flat_y:
+    # Bisection for the distance where the dome stands at the floor.
+    lo, hi = 0.0, half
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if dome(mid) > floor:
+            lo = mid
+        else:
+            hi = mid
+    line_y = hi
+    step = 1e-4
+    slope = (dome(line_y - step) - dome(line_y + step)) / (2 * step)
+    if slope <= 0:
         raise ValueError(
-            f"the dome ring's land meets the flange's underside at "
-            f"{meet_y:.2f}, the dome at {dome_y:.2f}, the flange rim at "
-            f"{tip_y:.2f} and its least wall at {flat_y:.2f} from the X axis, "
-            f"not in that order"
+            f"the dome does not rise toward the X axis {line_y:.2f} from it, "
+            f"so the dome ring's land has no slope to go on with"
         )
-    top_y = meet_y - LOBE_END_LAP
+    top = under + LOBE_END_LAP
+    meet_y = line_y - (under - floor) / slope
+    top_y = line_y - (top - floor) / slope
     if top_y - LOBE_END_RUN <= 0:
         raise ValueError(
             f"the dome ring's land cut stops {top_y:.2f} from the X axis, "
             f"with no room for LOBE_END_RUN {LOBE_END_RUN:.2f}"
         )
-    return flat_y, tip_y, dome_y, meet_y, top_y, under + LOBE_END_LAP
+    for k in range(LOBE_LAND_POINTS + 1):
+        y = meet_y + (line_y - meet_y) * k / LOBE_LAND_POINTS
+        if floor + (line_y - y) * slope < dome(y) - 1e-6:
+            raise ValueError(
+                f"the dome ring's land goes under the dome {y:.2f} from the "
+                f"X axis, which leaves a foot at the clip face"
+            )
+    return line_y, meet_y, top_y, top
 
 
 def _lobe_end_bearing(bearing):
@@ -1746,7 +1723,7 @@ def _lobe_end_bearing(bearing):
             f"of the dome ring's land at {inner:.3f}"
         )
     stop = min(
-        math.atan2(_lobe_land_ramp(axis % math.tau)[4] - LOBE_END_RUN, room),
+        math.atan2(_lobe_land_ramp(axis % math.tau)[2] - LOBE_END_RUN, room),
         math.acos(inner / cross),
     )
     if abs(turn) <= stop:
@@ -1773,7 +1750,11 @@ def _lobe_solid(extent, path, corners=False):
     into two pieces, and _isect() keeps only one.
 
     With `corners`, each end of the arc runs on to _lobe_end_bearing(). Only
-    the two-part insert has the flange that the arc runs on under."""
+    the two-part insert has the flange that the arc runs on under. The clip
+    then also keeps all that stands inside the flange rim. So the land of
+    _lobe_land_ramp() runs on past the clip's face to the rim, and no plumb
+    step stays under the rim where the land goes under it. The relief of
+    led_ring_flange_relief() already clears that radius."""
     wx, wy = board.wheel_center()
     start, end = extent
     if corners and end - start < math.tau - 1e-9:
@@ -1792,7 +1773,13 @@ def _lobe_solid(extent, path, corners=False):
                 Polyline(*plan, close=True)
             make_face()
         body = _isect(body, _slab(wedge.sketch.faces()[0], low, high))
-    return _isect(body, _slab(_lobe_clip(), low, high))
+    kept = _isect(body, _slab(_lobe_clip(), low, high))
+    if not corners:
+        return kept
+    with BuildSketch() as rim:
+        with Locations((wx, wy)):
+            Circle(led_ring_flange_outer_r())
+    return _fuse(kept, _isect(body, _slab(rim.sketch.faces()[0], low, high)))
 
 
 def led_ring_lobes(flange=False):

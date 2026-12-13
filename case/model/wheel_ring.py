@@ -787,7 +787,7 @@ def _lobe_lands(flange=False):
         ]
         fall = [(-y, z) for y, z in reversed(rise)]
         if flange:
-            line_y, _, top_y, top = _lobe_land_ramp(axis)
+            line_y, _, top_y, top, back = _lobe_land_ramp(axis)
             rise = [
                 (y, led_ring_lobe_dome_z(min(rim, math.hypot(inner, y))))
                 for y in (
@@ -798,6 +798,7 @@ def _lobe_lands(flange=False):
             fall = [(-y, z) for y, z in reversed(rise)]
             middle = [fall[-1], (-top_y, top), (top_y, top), rise[0]]
         else:
+            back = 0.0
             middle = [fall[-1], rise[0]]
         with BuildSketch(Plane.YZ) as sketch:
             with BuildLine():
@@ -806,8 +807,10 @@ def _lobe_lands(flange=False):
                 Spline(*rise)
                 Polyline(rise[-1], (half, low), (-half, low), fall[0])
             make_face()
-        tool = extrude(sketch.sketch.faces()[0], amount=wall + 2, dir=(side, 0, 0))
-        out.append(Pos(wx + side * inner, wy, 0) * tool)
+        tool = extrude(
+            sketch.sketch.faces()[0], amount=wall + 2 + back, dir=(side, 0, 0)
+        )
+        out.append(Pos(wx + side * (inner - back), wy, 0) * tool)
     return out
 
 
@@ -1636,15 +1639,19 @@ LOBE_LAND_MARGIN = 0.05
 """Wall over FAB_MIN_WALL under the ring's flat top at the point where the
 land of _lobe_land_ramp() leaves the dome."""
 
+LOBE_LAND_BACK = 0.1
+"""Distance past the dome where the cut of _lobe_land_ramp() starts, inside
+the band's inner edge, so the cut's side does not lie on the dome."""
+
 LOBE_END_RUN = 0.3
 """Distance along the face of _lobe_clip() from the top of that cut to the
 end plane of an arc, so the end plane stands in the flange only."""
 
 
 def _lobe_land_ramp(axis):
-    """(line_y, meet_y, top_y, top): the land of _lobe_lands() past each arc
-    end on the two-part insert, as distances from the X axis along the face
-    of _lobe_clip() on the side `axis`.
+    """(line_y, meet_y, top_y, top, back): the land of _lobe_lands() past
+    each arc end on the two-part insert, as distances from the X axis along
+    the face of _lobe_clip() on the side `axis`.
 
     Each arc runs on past its end, under the flange. Its land follows the
     dome up to `line_y`, where FAB_MIN_WALL of FAB_PROCESS plus
@@ -1658,7 +1665,13 @@ def _lobe_land_ramp(axis):
     the dome and outside _flange_contour_cut(). A land under the dome left a
     foot of 0.76 between the dome and the clip face, and this function stops
     if the line goes under the dome. The cut goes on along the line to
-    `top_y`, at the height `top`."""
+    `top_y`, at the height `top`.
+
+    The line and the flange's underside stand above the dome at the band's
+    inner edge, so a cut that started there left a plumb step on that edge.
+    `back` is how far inside that edge the cut starts: LOBE_LAND_BACK past
+    the last point where the dome stands under the line or under the
+    flange's underside. So the land and the underside run in to the dome."""
     wall = params.RING_LOBE_WALL
     rim = led_ring_lobe_rim_r()
     room = led_ring_clip_reach(axis) - params.PCBWAY_ASSEMBLY_CLEARANCE
@@ -1702,7 +1715,28 @@ def _lobe_land_ramp(axis):
                 f"the dome ring's land goes under the dome {y:.2f} from the "
                 f"X axis, which leaves a foot at the clip face"
             )
-    return line_y, meet_y, top_y, top
+    cross = led_ring_dome_cross_r()
+    back = 0.0
+    for k in range(4 * LOBE_LAND_POINTS + 1):
+        y = line_y * k / (4 * LOBE_LAND_POINTS)
+        level = min(under, floor + (line_y - y) * slope)
+        if dome(y) >= level:
+            continue
+        # Bisection for the radius where the dome stands at the level.
+        lo, hi = cross - 1.0, math.hypot(inner, y)
+        if led_ring_lobe_dome_z(lo) < level:
+            raise ValueError(
+                f"the dome stands under {level:.2f} more than 1.0 inside "
+                f"_flange_contour_cut(), {y:.2f} from the X axis"
+            )
+        for _ in range(60):
+            mid = (lo + hi) / 2
+            if led_ring_lobe_dome_z(mid) >= level:
+                lo = mid
+            else:
+                hi = mid
+        back = max(back, inner - math.sqrt(max(0.0, lo * lo - y * y)))
+    return line_y, meet_y, top_y, top, back + LOBE_LAND_BACK
 
 
 def _lobe_end_bearing(bearing):

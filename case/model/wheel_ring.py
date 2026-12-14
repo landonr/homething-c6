@@ -45,6 +45,7 @@ from build123d import (
     BuildSketch,
     CenterArc,
     Circle,
+    Face,
     GeomType,
     Line,
     Locations,
@@ -57,6 +58,7 @@ from build123d import (
     Shell,
     Solid,
     Spline,
+    Wire,
     extrude,
     make_face,
     revolve,
@@ -684,38 +686,13 @@ plane."""
 
 
 def _lobe_lands(flange=False):
-    """[Solid]: the cuts that give each end of an arc a wall and a land where
-    _lobe_clip() cuts its outer face back. `flange` gives the cuts of the
-    two-part insert, whose arcs run on under the flange, see _lobe_land_ramp().
+    """Cut the underside of each arc where the clip removes the outer wall.
 
-    The clip's face is plumb, and the dome rises inward from it. So the two
-    met in a sharp edge along each cut end, thinner than any wall. On its full
-    section, the ring has RING_LOBE_WALL of wall outside the dome's rim, with
-    a flat land under it. Each cut gives the cut end the same: inside the
-    clip's face, a band RING_LOBE_WALL wide loses all that stands under the
-    height of the dome at the band's inner edge.
-
-    Under each arc the land follows the dome up to the arc's end plane. The
-    end plane is radial, so its inner corner is nearer to the X axis than its
-    outer corner, and the dome stands higher there. The land stops its rise
-    LOBE_LAND_STEP past that corner, so the flat part of the cut stands only
-    in the gap between the arcs. A flat at RING_LOBE_WALL under the top left a
-    small flat wedge on each arc end.
-
-    The wall over the land at that corner is thinner than RING_LOBE_WALL, and
-    this function holds it to FAB_MIN_WALL of FAB_PROCESS. A land that
-    followed the dome to the X axis left a shelf of 0.66 under the top.
-
-    On the two-part insert, the middle of the cut is the profile of
-    _lobe_land_ramp() in place of one flat.
-
-    The band must stay outside the cut of _flange_contour_cut(), which would
-    leave a flake under its floor. This function makes sure of it.
-
-    The cavity wall is straight along each long side, so the land is that
-    height drawn along the wall, two splines and the flat between them,
-    extruded across the band. The function stops if the wall is not straight
-    there."""
+    On the two-part insert, one elliptical cylinder cuts both ends on each side.
+    On the one-piece front, each cut follows the dome along the inner
+    edge of the wall. The cut stops its rise LOBE_LAND_STEP past the
+    inner corner of the end plane. The wall there must keep FAB_MIN_WALL.
+    """
     wx, wy = board.wheel_center()
     wall = params.RING_LOBE_WALL
     rim, rim_z = led_ring_lobe_rim_r(), led_ring_lobe_rim_z()
@@ -754,6 +731,9 @@ def _lobe_lands(flange=False):
                 f"dome blend and its rim"
             )
         half = math.sqrt(rim * rim - inner * inner)
+        if flange:
+            out.append(_lobe_land_cut(side, room, half))
+            continue
         corner = max(0.0, inner * math.tan(near) - LOBE_LAND_STEP)
         under = led_ring_lobe_dome_z(min(rim, math.hypot(inner, corner)))
         cap = led_ring_lobe_dome_z(min(rim, math.hypot(inner, corner)))
@@ -786,31 +766,15 @@ def _lobe_lands(flange=False):
             )
         ]
         fall = [(-y, z) for y, z in reversed(rise)]
-        if flange:
-            line_y, _, top_y, top, back = _lobe_land_ramp(axis)
-            rise = [
-                (y, led_ring_lobe_dome_z(min(rim, math.hypot(inner, y))))
-                for y in (
-                    line_y + (half - line_y) * k / (LOBE_LAND_POINTS - 1)
-                    for k in range(LOBE_LAND_POINTS)
-                )
-            ]
-            fall = [(-y, z) for y, z in reversed(rise)]
-            middle = [fall[-1], (-top_y, top), (top_y, top), rise[0]]
-        else:
-            back = 0.0
-            middle = [fall[-1], rise[0]]
         with BuildSketch(Plane.YZ) as sketch:
             with BuildLine():
                 Spline(*fall)
-                Polyline(*middle)
+                Polyline(fall[-1], rise[0])
                 Spline(*rise)
                 Polyline(rise[-1], (half, low), (-half, low), fall[0])
             make_face()
-        tool = extrude(
-            sketch.sketch.faces()[0], amount=wall + 2 + back, dir=(side, 0, 0)
-        )
-        out.append(Pos(wx + side * (inner - back), wy, 0) * tool)
+        tool = extrude(sketch.sketch.faces()[0], amount=wall + 2, dir=(side, 0, 0))
+        out.append(Pos(wx + side * inner, wy, 0) * tool)
     return out
 
 
@@ -1631,138 +1595,74 @@ def _point_to_segment(p, a, b):
     return math.hypot(p[0] - (a[0] + t * dr), p[1] - (a[1] + t * dz))
 
 
-LOBE_END_LAP = 0.2
-"""Height above the flange's underside where the cut of _lobe_land_ramp()
-stops, so the land cut goes through that underside and does not end on it."""
+LOBE_LAND_APEX = 0.10
+"""Distance from the flange base down to the crown of the land at the clip.
+The crown must stay below the base out to the flange rim."""
 
-LOBE_LAND_MARGIN = 0.05
-"""Wall over FAB_MIN_WALL under the ring's flat top at the point where the
-land of _lobe_land_ramp() leaves the dome."""
+LOBE_LAND_SLOPE = 0.06
+"""Rise of the cylinder axis per unit of outward travel. The rise gives
+an obtuse edge at the clip and keeps the cut clear of the inner wall."""
 
-LOBE_LAND_BACK = 0.1
-"""Distance past the dome where the cut of _lobe_land_ramp() starts, inside
-the band's inner edge, so the cut's side does not lie on the dome."""
-
-LOBE_END_RUN = 0.3
-"""Distance along the face of _lobe_clip() from the top of that cut to the
-end plane of an arc, so the end plane stands in the flange only."""
+LOBE_LAND_DEPTH = 0.35
+"""Distance from the dome rim plane down to the cylinder axis at the clip.
+This offset keeps the seam below the rim and limits the slope at the ends
+of the ellipse."""
 
 
-def _lobe_land_ramp(axis):
-    """(line_y, meet_y, top_y, top, back): the land of _lobe_lands() past
-    each arc end on the two-part insert, as distances from the X axis along
-    the face of _lobe_clip() on the side `axis`.
+def _lobe_land_cut(side, room, half):
+    """Cut both arc ends on one side with one inclined elliptical cylinder.
 
-    Each arc runs on past its end, under the flange. Its land follows the
-    dome up to `line_y`, where FAB_MIN_WALL of FAB_PROCESS plus
-    LOBE_LAND_MARGIN stays under the ring's flat top. From there the land is
-    one straight line on the dome's slope at that point. It goes under the
-    flange rim and meets the flange's underside at `meet_y`. So the land has
-    no flat and no step, and the arc has no end face and needs no chamfer.
+    The wide crown limits the taper between the dome and the flange rim.
+    The ellipse turns down near each end to keep the wall under the flat top.
+    """
+    wx, wy = board.wheel_center()
+    base, _ = led_ring_flange_z()
+    apex = base - LOBE_LAND_APEX
+    slope = LOBE_LAND_SLOPE
+    reach = led_ring_flange_outer_r() - room
+    if slope <= 0 or slope * reach >= LOBE_LAND_APEX:
+        raise ValueError("the land must rise outwards and stay below the flange base")
 
-    The wall under the flat top thins along the line, down to the flange
-    rim. The dome's slope falls toward the X axis, so the line stays above
-    the dome and outside _flange_contour_cut(). A land under the dome left a
-    foot of 0.76 between the dome and the clip face, and this function stops
-    if the line goes under the dome. The cut goes on along the line to
-    `top_y`, at the height `top`.
+    center = led_ring_lobe_rim_z() - LOBE_LAND_DEPTH
+    drop = apex - center
+    if LOBE_LAND_DEPTH <= slope * reach or not 0 < drop < half:
+        raise ValueError("the ellipse must span the land with its seam below the rim")
 
-    The line and the flange's underside stand above the dome at the band's
-    inner edge, so a cut that started there left a plumb step on that edge.
-    `back` is how far inside that edge the cut starts: LOBE_LAND_BACK past
-    the last point where the dome stands under the line or under the
-    flange's underside. So the land and the underside run in to the dome."""
-    wall = params.RING_LOBE_WALL
-    rim = led_ring_lobe_rim_r()
-    room = led_ring_clip_reach(axis) - params.PCBWAY_ASSEMBLY_CLEARANCE
-    inner = room - wall
-    under = led_ring_flange_z()[0]
-    least = params.FAB_MIN_WALL[params.FAB_PROCESS] + LOBE_LAND_MARGIN
-    floor = led_ring_lobe_flat() - least
-    half = math.sqrt(rim * rim - inner * inner)
+    def height(y):
+        return center + drop * math.sqrt(1 - (y / half) ** 2)
 
-    def dome(y):
-        return led_ring_lobe_dome_z(min(rim, math.hypot(inner, y)))
-
-    # Bisection for the distance where the dome stands at the floor.
-    lo, hi = 0.0, half
-    for _ in range(60):
-        mid = (lo + hi) / 2
-        if dome(mid) > floor:
-            lo = mid
-        else:
-            hi = mid
-    line_y = hi
-    step = 1e-4
-    slope = (dome(line_y - step) - dome(line_y + step)) / (2 * step)
-    if slope <= 0:
+    corner = math.sqrt(_lobe_step()[1][0] ** 2 - room**2)
+    wall = led_ring_lobe_flat() - height(corner)
+    least = params.FAB_MIN_WALL[params.FAB_PROCESS]
+    if wall < least:
         raise ValueError(
-            f"the dome does not rise toward the X axis {line_y:.2f} from it, "
-            f"so the dome ring's land has no slope to go on with"
+            f"the land leaves {wall:.3f} under the flat top at the clip, "
+            f"under FAB_MIN_WALL {least:.2f}"
         )
-    top = under + LOBE_END_LAP
-    meet_y = line_y - (under - floor) / slope
-    top_y = line_y - (top - floor) / slope
-    if top_y - LOBE_END_RUN <= 0:
-        raise ValueError(
-            f"the dome ring's land cut stops {top_y:.2f} from the X axis, "
-            f"with no room for LOBE_END_RUN {LOBE_END_RUN:.2f}"
-        )
-    for k in range(LOBE_LAND_POINTS + 1):
-        y = meet_y + (line_y - meet_y) * k / LOBE_LAND_POINTS
-        if floor + (line_y - y) * slope < dome(y) - 1e-6:
-            raise ValueError(
-                f"the dome ring's land goes under the dome {y:.2f} from the "
-                f"X axis, which leaves a foot at the clip face"
-            )
-    cross = led_ring_dome_cross_r()
-    back = 0.0
-    for k in range(4 * LOBE_LAND_POINTS + 1):
-        y = line_y * k / (4 * LOBE_LAND_POINTS)
-        level = min(under, floor + (line_y - y) * slope)
-        if dome(y) >= level:
-            continue
-        # Bisection for the radius where the dome stands at the level.
-        lo, hi = cross - 1.0, math.hypot(inner, y)
-        if led_ring_lobe_dome_z(lo) < level:
-            raise ValueError(
-                f"the dome stands under {level:.2f} more than 1.0 inside "
-                f"_flange_contour_cut(), {y:.2f} from the X axis"
-            )
-        for _ in range(60):
-            mid = (lo + hi) / 2
-            if led_ring_lobe_dome_z(mid) >= level:
-                lo = mid
-            else:
-                hi = mid
-        back = max(back, inner - math.sqrt(max(0.0, lo * lo - y * y)))
-    return line_y, meet_y, top_y, top, back + LOBE_LAND_BACK
+    tip = math.sqrt(led_ring_flange_outer_r() ** 2 - room**2)
+    for k in range(LOBE_LAND_POINTS):
+        y = tip + (half - tip) * k / LOBE_LAND_POINTS
+        r = math.hypot(room, y)
+        if r < led_ring_lobe_rim_r() and height(y) <= led_ring_lobe_dome_z(r):
+            raise ValueError(f"the dome reaches the clip above the land at y={y:.3f}")
+
+    # Keep both cylinder caps outside the ring and the seam below the cut.
+    axis = Plane(
+        origin=(wx + side * room, wy, center),
+        x_dir=(0, 1, 0),
+        z_dir=(side, 0, slope),
+    )
+    length = led_ring_lobe_outer_r()
+    # The oblique section at the clip stretches the minor radius.
+    radius = drop / math.hypot(1, slope)
+    section = Face(Wire.make_ellipse(half, radius, axis.offset(-length)))
+    return Solid.extrude(section, axis.z_dir * (2 * length))
 
 
 def _lobe_end_bearing(bearing):
-    """Bearing of the end plane of the arc end on `bearing`, on the two-part
-    insert. The plane stands where the arc has material only in the flange:
-    LOBE_END_RUN nearer to the X axis than the top of the cut of
-    _lobe_land_ramp(), and with the band's inner edge LOBE_END_RUN inside
-    _flange_contour_cut()."""
-    axis = round(bearing / math.pi) * math.pi
-    turn = bearing - axis
-    room = led_ring_clip_reach(axis % math.tau) - params.PCBWAY_ASSEMBLY_CLEARANCE
-    inner = room - params.RING_LOBE_WALL
-    cross = led_ring_dome_cross_r() - LOBE_END_RUN
-    if cross <= inner:
-        raise ValueError(
-            f"the flange's contour cut at {led_ring_dome_cross_r():.3f} does "
-            f"not reach LOBE_END_RUN {LOBE_END_RUN:.2f} past the inner edge "
-            f"of the dome ring's land at {inner:.3f}"
-        )
-    stop = min(
-        math.atan2(_lobe_land_ramp(axis % math.tau)[2] - LOBE_END_RUN, room),
-        math.acos(inner / cross),
-    )
-    if abs(turn) <= stop:
-        return bearing
-    return axis + math.copysign(stop, turn)
+    """Bearing where the arc end on `bearing` stops on the two-part insert:
+    the X axis, where the two arcs on one side meet under the flange."""
+    return round(bearing / math.pi) * math.pi
 
 
 def _lobe_end_turn():
@@ -1776,19 +1676,15 @@ def _lobe_end_turn():
 
 
 def _lobe_solid(extent, path, corners=False):
-    """One arc of the dome ring, or its fill: the (r, z) section `path`
-    revolved about the wheel axis and cut to the plan wedge of `extent` and
-    to _lobe_clip(), see led_ring_lobe_extents() and _path_face().
+    """Revolve the section about the wheel axis and trim it to one arc.
 
-    The wedge comes first. The clip can cut a full turn of a narrow section
-    into two pieces, and _isect() keeps only one.
+    Cut the wedge first because the clip can split a full ring into two
+    solids and _isect() keeps only one.
 
-    With `corners`, each end of the arc runs on to _lobe_end_bearing(). Only
-    the two-part insert has the flange that the arc runs on under. The clip
-    then also keeps all that stands inside the flange rim. So the land of
-    _lobe_land_ramp() runs on past the clip's face to the rim, and no plumb
-    step stays under the rim where the land goes under it. The relief of
-    led_ring_flange_relief() already clears that radius."""
+    If corners is true, extend each end to the X axis under the flange.
+    Keep all material inside the flange rim so the land of _lobe_land_cut()
+    continues past the clip without a step.
+    """
     wx, wy = board.wheel_center()
     start, end = extent
     if corners and end - start < math.tau - 1e-9:

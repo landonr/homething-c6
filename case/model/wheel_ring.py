@@ -45,7 +45,6 @@ from build123d import (
     BuildSketch,
     CenterArc,
     Circle,
-    Face,
     GeomType,
     Line,
     Locations,
@@ -58,7 +57,6 @@ from build123d import (
     Shell,
     Solid,
     Spline,
-    Wire,
     extrude,
     make_face,
     revolve,
@@ -688,7 +686,7 @@ plane."""
 def _lobe_lands(flange=False):
     """Cut the underside of each arc where the clip removes the outer wall.
 
-    On the two-part insert, one elliptical cylinder cuts both ends on each side.
+    On the two-part insert, one spline extrusion cuts both ends on each side.
     On the one-piece front, each cut follows the dome along the inner
     edge of the wall. The cut stops its rise LOBE_LAND_STEP past the
     inner corner of the end plane. The wall there must keep FAB_MIN_WALL.
@@ -730,10 +728,10 @@ def _lobe_lands(flange=False):
                 f"the dome ring's land starts at {inner:.3f}, not between the "
                 f"dome blend and its rim"
             )
-        half = math.sqrt(rim * rim - inner * inner)
         if flange:
-            out.append(_lobe_land_cut(side, room, half))
+            out.append(_lobe_land_cut(side, room))
             continue
+        half = math.sqrt(rim * rim - inner * inner)
         corner = max(0.0, inner * math.tan(near) - LOBE_LAND_STEP)
         under = led_ring_lobe_dome_z(min(rim, math.hypot(inner, corner)))
         cap = led_ring_lobe_dome_z(min(rim, math.hypot(inner, corner)))
@@ -1595,68 +1593,83 @@ def _point_to_segment(p, a, b):
     return math.hypot(p[0] - (a[0] + t * dr), p[1] - (a[1] + t * dz))
 
 
-LOBE_LAND_APEX = 0.10
-"""Distance from the flange base down to the crown of the land at the clip.
-The crown must stay below the base out to the flange rim."""
+LOBE_LAND_CLEARANCE = 0.05
+"""Minimum gap between the land and the flange base. This gap prevents
+contact between the two surfaces at the rim."""
 
-LOBE_LAND_SLOPE = 0.06
-"""Rise of the cylinder axis per unit of outward travel. The rise gives
-an obtuse edge at the clip and keeps the cut clear of the inner wall."""
+LOBE_LAND_APEX = 0.13
+"""Offset of the crown below the flange base at the clip."""
 
-LOBE_LAND_DEPTH = 0.35
-"""Distance from the dome rim plane down to the cylinder axis at the clip.
-This offset keeps the seam below the rim and limits the slope at the ends
-of the ellipse."""
+LOBE_LAND_SLOPE = 0.05
+"""Rise per unit of outward travel. The rise gives an obtuse edge at the clip."""
+
+LOBE_LAND_DROP = 0.34
+"""Drop from the crown to the land under the corner of the flat top.
+The drop keeps the wall at the corner above FAB_MIN_WALL."""
+
+LOBE_LAND_WIDTH = 0.26
+"""Scale of the transition at the flange tip. A short transition keeps
+the ledge wide along the flange rim."""
 
 
-def _lobe_land_cut(side, room, half):
-    """Cut both arc ends on one side with one inclined elliptical cylinder.
+def _lobe_land_cut(side, room):
+    """Cut both arc ends on one side with one inclined spline extrusion.
 
-    The wide crown limits the taper between the dome and the flange rim.
-    The ellipse turns down near each end to keep the wall under the flat top.
+    The crown keeps a wide ledge at the flange rim. The land drops near
+    the flange tip to clear the corner of the flat top. A cubic curve crosses
+    the flat bottom where the clip meets the outer wall.
     """
     wx, wy = board.wheel_center()
     base, _ = led_ring_flange_z()
     apex = base - LOBE_LAND_APEX
     slope = LOBE_LAND_SLOPE
     reach = led_ring_flange_outer_r() - room
-    if slope <= 0 or slope * reach >= LOBE_LAND_APEX:
+    if slope <= 0 or slope * reach > LOBE_LAND_APEX - LOBE_LAND_CLEARANCE:
         raise ValueError("the land must rise outwards and stay below the flange base")
 
-    center = led_ring_lobe_rim_z() - LOBE_LAND_DEPTH
-    drop = apex - center
-    if LOBE_LAND_DEPTH <= slope * reach or not 0 < drop < half:
-        raise ValueError("the ellipse must span the land with its seam below the rim")
+    tip = math.sqrt(led_ring_flange_outer_r() ** 2 - room**2)
+    corner = math.sqrt(_lobe_step()[1][0] ** 2 - room**2)
+    length = led_ring_lobe_outer_r()
+    half = math.sqrt(length**2 - room**2)
+    low = led_ring_lobe_rim_z()
+    turn = tip - LOBE_LAND_WIDTH / 3
 
     def height(y):
-        return center + drop * math.sqrt(1 - (y / half) ** 2)
+        drop = (1 + math.tanh((abs(y) - turn) / LOBE_LAND_WIDTH)) / 2
+        tail = max(0, abs(y) - corner) / (half - corner)
+        # Match the crown slope at the start and the mean descent at the wall.
+        fall = tail**2 * (2 - tail)
+        return apex - LOBE_LAND_DROP * drop - (apex - LOBE_LAND_DROP - low) * fall
 
-    corner = math.sqrt(_lobe_step()[1][0] ** 2 - room**2)
-    wall = led_ring_lobe_flat() - height(corner)
-    least = params.FAB_MIN_WALL[params.FAB_PROCESS]
-    if wall < least:
-        raise ValueError(
-            f"the land leaves {wall:.3f} under the flat top at the clip, "
-            f"under FAB_MIN_WALL {least:.2f}"
-        )
-    tip = math.sqrt(led_ring_flange_outer_r() ** 2 - room**2)
     for k in range(LOBE_LAND_POINTS):
         y = tip + (half - tip) * k / LOBE_LAND_POINTS
         r = math.hypot(room, y)
         if r < led_ring_lobe_rim_r() and height(y) <= led_ring_lobe_dome_z(r):
             raise ValueError(f"the dome reaches the clip above the land at y={y:.3f}")
 
-    # Keep both cylinder caps outside the ring and the seam below the cut.
-    axis = Plane(
-        origin=(wx + side * room, wy, center),
-        x_dir=(0, 1, 0),
-        z_dir=(side, 0, slope),
+    count = math.ceil(half * 3 / LOBE_LAND_WIDTH)
+    # Extend the cutter one sample past each intersection with the outer wall.
+    points = []
+    for k in range(-count - 1, count + 2):
+        y = half * k / count
+        points.append((y, height(y) - length * slope))
+    with BuildSketch(Plane.YZ) as sketch:
+        with BuildLine():
+            Spline(*points)
+            end = points[-1][0]
+            Polyline(points[-1], (end, low - length), (-end, low - length), points[0])
+        make_face()
+    tool = Solid.extrude(
+        sketch.sketch.faces()[0], (side * 2 * length, 0, 2 * length * slope)
     )
-    length = led_ring_lobe_outer_r()
-    # The oblique section at the clip stretches the minor radius.
-    radius = drop / math.hypot(1, slope)
-    section = Face(Wire.make_ellipse(half, radius, axis.offset(-length)))
-    return Solid.extrude(section, axis.z_dir * (2 * length))
+    least = params.FAB_MIN_WALL[params.FAB_PROCESS]
+    wall = tool.distance_to((side * length, corner, led_ring_lobe_flat()))
+    if wall < least:
+        raise ValueError(
+            f"the land leaves {wall:.3f} under the flat top at the clip, "
+            f"under FAB_MIN_WALL {least:.2f}"
+        )
+    return Pos(wx + side * (room - length), wy, 0) * tool
 
 
 def _lobe_end_bearing(bearing):

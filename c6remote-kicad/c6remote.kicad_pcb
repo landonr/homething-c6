@@ -410,7 +410,7 @@
 				)
 			)
 		)
-		(property "MPN" "XL-2020RGBC-WS2812B"
+		(property "MPN" "XL-2020RGBC-2812B"
 			(at 0 0 135)
 			(unlocked yes)
 			(layer "F.Fab")
@@ -5630,7 +5630,7 @@
 				)
 			)
 		)
-		(property "MPN" "XL-2020RGBC-WS2812B"
+		(property "MPN" "XL-2020RGBC-2812B"
 			(at 0 0 45)
 			(unlocked yes)
 			(layer "F.Fab")
@@ -8100,7 +8100,7 @@
 				)
 			)
 		)
-		(property "MPN" "XL-2020RGBC-WS2812B"
+		(property "MPN" "XL-2020RGBC-2812B"
 			(at 0 0 315)
 			(unlocked yes)
 			(layer "F.Fab")
@@ -9167,7 +9167,7 @@
 				)
 			)
 		)
-		(property "MPN" "XL-2020RGBC-WS2812B"
+		(property "MPN" "XL-2020RGBC-2812B"
 			(at 0 0 0)
 			(unlocked yes)
 			(layer "F.Fab")
@@ -11359,7 +11359,7 @@
 				)
 			)
 		)
-		(property "MPN" "XL-2020RGBC-WS2812B"
+		(property "MPN" "XL-2020RGBC-2812B"
 			(at 0 0 225)
 			(unlocked yes)
 			(layer "F.Fab")
@@ -11913,7 +11913,7 @@
 				)
 			)
 		)
-		(property "MPN" "XL-2020RGBC-WS2812B"
+		(property "MPN" "XL-2020RGBC-2812B"
 			(at 0 0 180)
 			(unlocked yes)
 			(layer "F.Fab")

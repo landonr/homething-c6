@@ -56,7 +56,7 @@ import cache
 import params
 
 from . import caps, cell, front_ledge, hardware, ir, keypad, mic, reset, shells, support, usb, wheel_ring, qwiic
-from .shape import _cut, _slab
+from .shape import _slab
 from .stack import (
     CAVITY_FRONT,
     COUNTERBORE_TOP,
@@ -248,7 +248,7 @@ def _lobe_params():
     return sorted(set(
         _reads("wheel_ring._lobe_section")
         + _reads("wheel_ring.led_ring_lobe_lid")
-        + _reads("wheel_ring._lobe_round")
+        + _reads("wheel_ring._lobe_step")
         + _reads("wheel_ring.led_ring_lobe_flat")
         + _reads("wheel_ring.led_ring_lobe_outer_r")
         + _reads("wheel_ring.led_ring_flange_outer_r")
@@ -257,6 +257,9 @@ def _lobe_params():
         + _reads("wheel_ring.led_ring_lobe_blend_r")
         + _reads("wheel_ring._lobe_half")
         + _reads("wheel_ring._lobe_gap_clear")
+        + _reads("wheel_ring.led_ring_lobe_extents")
+        + _reads("wheel_ring.led_ring_lobe_pockets")
+        + _reads("wheel_ring._lobe_lands")
     ))
 
 
@@ -374,6 +377,15 @@ def _front(runs, obstacles, ledges, ledge_obstacles, fdm=False, one_piece=False)
         shells.side_catch_pockets(),
         reads=sorted(set(
             _reads("shells.side_catch_pockets") + _reads("shells.side_catch_bottom")
+            + _reads("shells.side_catch_ramp_rises")
+        )),
+    )
+    out += _split(
+        "side_catch_lead_ins", "shells.side_catch_lead_ins", "cut",
+        shells.side_catch_lead_ins(),
+        reads=sorted(set(
+            _reads("shells.side_catch_lead_ins")
+            + _reads("shells.side_catch_ramp_rises")
         )),
     )
     out += [
@@ -543,7 +555,6 @@ def _back(runs, obstacles, one_piece=False):
         _entry("emitter_bore", "ir.emitter_bore", "cut", ir.emitter_bore()),
         *(
             [
-                _entry("ir_window_well", "ir.ir_window_well", "cut", ir.ir_window_well()),
                 _entry("ir_window_step", "ir.ir_window_step", "cut", ir.ir_window_step()),
             ]
             if one_piece
@@ -749,14 +760,14 @@ def _ring_insert():
                 + _reads("wheel_ring.led_ring_insert_outer_r")
                 + _reads("wheel_ring.led_ring_bore_round")
                 + _reads("wheel_ring._lobe_section")
-                + _reads("wheel_ring._lobe_round")
+                + _reads("wheel_ring._lobe_step")
                 + _reads("wheel_ring.led_ring_lobe_flat")
                 + _reads("wheel_ring.led_ring_lobe_lid")
                 + _reads("wheel_ring.led_ring_lobe_rim_r")
                 + _reads("wheel_ring.led_ring_lobe_blend_r")
                 + _reads("wheel_ring.led_ring_lobe_rim_z")
                 + _reads("wheel_ring._dome_z")
-                + _reads("wheel_ring._dome_points")
+                + _reads("wheel_ring._dome_plan")
                 + _reads("wheel_ring.led_ring_flange_z")
                 + _reads("wheel_ring._flange_contour_cut")
                 + _reads("wheel_ring._groove_fill")
@@ -784,7 +795,6 @@ def _window():
         params.IR_WINDOW_T,
         params.IR_WINDOW_T + params.IR_WINDOW_FLANGE_T,
     )
-    flange = _cut(flange, ir._flange_bore())
     return [
         _entry(
             "pane",

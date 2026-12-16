@@ -426,21 +426,22 @@ def window_installation(back, window):
 
 
 WELL_INSET = 0.25
-"""How far inside the well's own walls the pane readings stay."""
+"""How far inside the aperture the pane readings stay."""
 
 WELL_STEP = 0.5
-"""Step of the pane readings across the well."""
+"""Step of the pane readings across the aperture."""
 
 
 def one_piece_window(one_piece):
-    """The one-piece back keeps the insert's optical path. Across the well
-    under U2, each vertical bearing meets one run of material, IR_WINDOW_T
-    thick, from the exterior. Under the flange it meets IR_WINDOW_T plus
-    IR_WINDOW_FLANGE_T. Returns the problems and the thinnest and thickest
-    pane readings."""
+    """The one-piece back keeps the insert's optical path. Across the
+    aperture under U2 and under the flange, each vertical bearing meets one
+    run of material, IR_WINDOW_T plus IR_WINDOW_FLANGE_T thick, from the
+    exterior. Returns the problems and the thinnest and thickest pane
+    readings."""
     part = "case-back-one-piece"
     x0, x1, y0, y1 = _receiver_span()
     inset = OPENING_INSET + WELL_INSET
+    flange = params.IR_WINDOW_T + params.IR_WINDOW_FLANGE_T
     problems, panes = [], []
     x = x0 + inset
     while x <= x1 - inset + 1e-9:
@@ -450,21 +451,20 @@ def one_piece_window(one_piece):
             if len(runs) != 1:
                 problems.append(Problem(
                     f"U2's beam meets {len(runs)} runs of the one-piece back "
-                    "here, wants the pane alone",
+                    "here, wants one slab",
                     at=(x, y, runs[0][0] if runs else 0.0), part=part,
                 ))
             else:
                 depth = runs[0][1] - runs[0][0]
                 panes.append(depth)
-                if abs(depth - params.IR_WINDOW_T) > TOLERANCE:
+                if abs(depth - flange) > TOLERANCE:
                     problems.append(Problem(
                         f"U2's beam crosses {depth:.2f} of the one-piece back "
-                        f"here, wants the pane's {params.IR_WINDOW_T:.2f}",
+                        f"here, wants the pane and flange's {flange:.2f}",
                         at=(x, y, runs[0][1]), part=part,
                     ))
             y += WELL_STEP
         x += WELL_STEP
-    flange = params.IR_WINDOW_T + params.IR_WINDOW_FLANGE_T
     mid = (OPENING_INSET + params.IR_WINDOW_FLANGE) / 2
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
     for x, y in ((x1 + mid - OPENING_INSET, cy), (x0 - mid + OPENING_INSET, cy),
@@ -479,7 +479,7 @@ def one_piece_window(one_piece):
             ))
     if not panes:
         problems.append(Problem(
-            "no pane reading across the one-piece back's well", part=part
+            "no pane reading across the one-piece back's aperture", part=part
         ))
         return problems, None
     return problems, (len(panes), min(panes), max(panes))

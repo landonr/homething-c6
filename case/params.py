@@ -151,14 +151,12 @@ SKIRT_H = 4.0
 skirt upward without moving its lower edge into the support ledges or screw."""
 SHELL_SEAM_RISE = 1.65
 """Lift the back lap and visible seam above the board top. The blind catch
-pocket keeps about 1.05 of skirt above it and continuous wall behind it. The
+pocket keeps about 0.85 of skirt above it and continuous wall behind it. The
 support ledges and board mounting heights do not change.
 
 The band this opens, from the support relief top to the seam, carries the
 lower land, the pocket and the upper land. Both lands must clear the fab
-minimum and the detent sets a floor under the pocket, so at 1.5 the band held
-all three only with a lower land of 0.6. This value buys the lower land its
-own 1.05 and still leaves the detent room above its tip."""
+minimum, and the rib sets the minimum pocket height."""
 SKIRT_T = 1.5
 """The back's lap over the skirt. Whatever is left of WALL after this and the fit
 is the skirt, so this one number splits the wall between the two shells."""
@@ -195,7 +193,7 @@ sized off BOARD_FIT, so it passes a thicker skirt's inner face by only 0.1.
 The IR end skirt's flex also sets how the catches close, and this extra wall
 makes that skirt about 1.59 times stiffer. The grip end has no catches,
 because one screw closes it."""
-SIDE_SKIRT_THICKEN_RUN = 0.30
+SIDE_SKIRT_THICKEN_RUN = 0.24
 """Length along each long side over which the stiffener tapers from its full
 thickness to the plain board fit at the IR corner tangent. The IR corner arcs
 keep the plain fit. The grip end has no taper, because the stiffener runs round
@@ -204,66 +202,82 @@ SIDE_CATCH_CENTER_OFFSET = 3.5
 """Position of the side catches toward the IR end from the board's lengthwise
 midpoint. The reported bow is near that midpoint; this offset centres each
 pocket under it without recording an absolute board coordinate."""
-SIDE_CATCH_W = 8.0
-"""Length of each hidden side catch along the seam. A short land limits the
-amount of PLA that must flex during the final fold closed."""
-SIDE_CATCH_H = 1.0
-"""Pocket height in the clear band above the front skirt's support relief and
-below the raised seam. The pocket does not cut the full-length support runs.
+SIDE_CATCH_W = 12.0
+"""Length of each hidden side catch along the seam. The pocket, its release
+ramp and the lead-in ramp all have this length. A long catch prints more
+reliably than a short one. A longer catch also makes more wall flex when the
+front folds closed. One support relief must run under the full length."""
+SIDE_CATCH_H = 0.75
+"""Height of the pocket floor, in the clear band above the front skirt's
+support relief and below the raised seam. The pocket does not cut the
+full-length support runs.
 
-The detent sets the floor. Its upper flank meets the skirt face a fixed
-distance above the pocket bottom, and SIDE_CATCH_FIT must fit above that, so
-this value cannot go under about 0.85. The rest of the band goes to the two
-lands, which both have to clear the fab minimum."""
-SIDE_CATCH_LOWER_LAND = 1.05
-"""Height of skirt between the top of the built support relief and the pocket
-bottom. The detent release flank bears on this lower lip. The pocket does not
-need to be central in the band.
+The rib sets the minimum. The pocket must hold the part of the rib that is
+above the floor bottom, and SIDE_CATCH_FIT above the rib top. The rest of the
+band goes to the two lands."""
+SIDE_CATCH_LOWER_LAND = 1.50
+"""Height of skirt between the top of the built support relief and the bottom
+of the pocket floor. The rib bears on the release ramp of this lower lip.
 
-A ray cast down from the pocket floor crosses this lip to the support relief
-below, so the fab pass reads it as a wall and it must clear the process
-minimum. It was 0.6 while the band had no room for more."""
-SIDE_CATCH_R = 0.45
-"""Round the pocket corners to avoid sharp stress risers in the printed skirt."""
-SIDE_CATCH_POCKET_DEPTH = 0.40
-"""Depth of the blind cut from the skirt's outer face.
+The lip carries two ramps on its outer face. The lead-in is at its bottom.
+The release ramp runs from the skirt face up to the pocket floor in one face,
+with no step. The flat face between the ramps must not be under
+PCBWAY_MIN_FEATURE, so this value is the two ramp heights plus that flat face.
 
-The detent tip stops 0.20 mm short of the floor. The wall behind the floor
-has thickness SIDE_CATCH_WALL_MIN."""
-SIDE_CATCH_POCKET_CHAMFER = 0.15
-"""Inset of the pocket's rounded inner profile from its outer mouth. The
-resulting bevel around both lips matches the detent's insertion and release
-ramps without widening the mouth or thinning the upper skirt land."""
-SIDE_CATCH_WALL_MIN = 1.0
-"""Minimum continuous wall behind each blind catch pocket. This is the point
-of replacing the through-window: a shallow detent must not sever the skirt."""
-SIDE_CATCH_UPPER_LAND_MIN = 1.0
+The fab pass reads the lip as a wall, so the lip must clear the process
+minimum."""
+SIDE_CATCH_POCKET_DEPTH = 0.60
+"""Depth of the blind cut from the skirt's outer face. The release ramp has
+the same radial depth, because it ends at the pocket floor.
+
+The rib tip stops PCBWAY_ASSEMBLY_CLEARANCE short of the floor. The wall
+behind the floor has thickness SIDE_CATCH_WALL_MIN.
+
+The pocket is a plain prism. It has no corner round and no mouth bevel,
+because a detail that small can fail to print."""
+SIDE_CATCH_WALL_MIN = 0.85
+"""Minimum continuous wall behind each blind catch pocket. A shallow pocket
+must not cut through the skirt. The value is above FAB_MIN_WALL["SLA"]. It was
+1.0 before the rib grew past PCBWAY_MIN_FEATURE."""
+SIDE_CATCH_UPPER_LAND_MIN = 0.8
 """Minimum height of intact skirt above the pocket, checked on the built
-shell. SIDE_CATCH_LOWER_LAND leaves about 1.05 nominally above its top edge.
-If the pocket leaves less, side_catch_bottom() fails."""
-SIDE_CATCH_D = 0.50
-"""Inward projection of each back-lap detent.
+shell. The value is FAB_MIN_WALL["SLA"]. This land joins the front wall above
+the seam, so it is not a free lip. SIDE_CATCH_LOWER_LAND and SIDE_CATCH_H
+leave about 0.85 nominally above the pocket. If the pocket leaves less,
+side_catch_bottom() fails."""
+SIDE_CATCH_D = 0.65
+"""Inward projection of each rib on the back lap.
 
-The detent crosses the 0.30 mm shell gap and enters the pocket by 0.20 mm."""
+The rib crosses the 0.30 mm shell gap and enters the pocket by 0.35 mm.
+PCBWay reported the earlier wedge detent, which was 0.1 at its edges. This
+value is above PCBWAY_MIN_FEATURE. A larger value makes the wall behind the
+pocket too thin.
+
+The rib is square. It has no chamfer, because a chamfer takes height from the
+tip face, and the fab pass reads that face as a wall."""
 SIDE_CATCH_FLANK_ANGLE = 45.0
-"""Angle in degrees between each detent flank and the lap face. The detent
-height comes from this angle, SIDE_CATCH_D and SIDE_CATCH_LAND_H. At this
-depth, a slope from the pocket height left the flank that faces the bed at 36
-degrees to it. 45 keeps both flanks printable in either back-shell orientation."""
+"""Angle in degrees between the lap face and each ramp on the front skirt.
+The release ramp below the pocket floor and the lead-in on the skirt's bottom
+edge use this angle. The ramps are cuts in the front skirt. The rib has
+no ramp, so the rib has no thin edge."""
+SIDE_CATCH_RAMP = 0.40
+"""Radial depth of the lead-in ramp on the front skirt's bottom edge. This
+ramp is the only guide for the skirt over the square rib. The value must be
+more than the 0.35 mm that the rib enters the pocket, so the skirt's bottom
+edge never lands flat on the rib top. The release
+ramp does not use this value. Its radial depth is SIDE_CATCH_POCKET_DEPTH."""
 SIDE_CATCH_PRELOAD = 0.10
-"""Radial interference of the lower (release) flank at the pocket's lower mouth
-edge. This sets the detent centre below the pocket centre. The skirt stays
-slightly deflected when closed, and the flank force holds the front down on
-the seam."""
-SIDE_CATCH_LAND_H = 0.1
-"""Short full-depth land at the tip of each detent. Both flanks ramp away from
-it, so the shell can be opened and closed for service."""
-SIDE_CATCH_FIT = 0.20
-"""Inset of each detent's two lengthwise ends from the ends of the pocket's
-straight lower lip. Past those ends the lip curls up into the rounded pocket
-ends and buries the tip, which is a hard stop. It is also the minimum
-clearance between the upper flank and the pocket's upper lip at the skirt
-face."""
+"""Radial interference of the rib's lower tip corner with the release ramp. The skirt stays slightly deflected when closed, and
+the ramp force holds the front down on the seam."""
+SIDE_CATCH_LAND_H = 0.85
+"""Height of each rib. The fab pass reads the rib tip face from top to
+bottom as a wall, so the value is above FAB_MIN_WALL["SLA"] with a margin. A
+tip face at that minimum failed the pass. The shells open for service, because
+the lower lip of the pocket has a release ramp."""
+SIDE_CATCH_FIT = 0.25
+"""Clearance between each lengthwise end of a rib and the end wall of its
+pocket. It is also the minimum clearance between the rib top and the pocket
+top."""
 GRIP_SKIRT_RELIEF = 0.20
 """Extra radial clearance on the front skirt at the -Y grip end. The end was
 hard to seat; relieving its hidden skirt leaves the outside seam unchanged."""
@@ -277,7 +291,7 @@ Each lead-in uses the full exposed height of its cut, not this value, to remove
 small steps. Zero disables all skirt lead-ins."""
 SKIRT_LEAD_ANGLE = 65.0
 """Lead-in angle in degrees from the flat skirt bottom along Y. A shallow angle reduces contact during assembly."""
-SKIRT_LEAD_FIT = 0.20
+SKIRT_LEAD_FIT = 0.25
 """Extra Y clearance at every front-skirt lead-in on both long sides.
 
 The flat strip before the ramp gives the skirt room to pass each ledge."""
@@ -314,7 +328,7 @@ the top of the detent. So the lead-in is steeper. It is 40.2 degrees off the
 closing direction, against 35.5 degrees with no land. The front needs about 18%
 more push to close. Below 0.8, a thin band stays on the nose. The land must stay
 under CATCH_H less two CATCH_FIT, or no slope is left."""
-CATCH_FIT = 0.20
+CATCH_FIT = 0.25
 CATCH_EMITTER_CLEAR = 2.5
 """Wall kept between the +x window and D1's emitter bore in the same end face.
 
@@ -379,8 +393,12 @@ that bending section and on the web's neck to the skirt.
 The board grip tangents and the complete module envelope limit the actual block width.
 The side tie stays at web height. The built-shell checks hold the neck,
 thread cover, end rounds, and clearance to J1."""
-END_SCREW_BLOCK_GAP = 0.5
+END_SCREW_BLOCK_GAP = 0.65
 """How far the block's own -Y face stands off the back's inner end wall.
+
+At the selected grip corner the back's inner blend curves in from that wall
+toward the block. This gap keeps PCBWAY_ASSEMBLY_CLEARANCE between the block
+and the blend. A gap of 0.5 left 0.15 there.
 
 Its own number rather than SKIRT_FIT, which is what this was and is too little
 for it. SKIRT_FIT is the gap between two faces that are meant to slide past one
@@ -388,7 +406,7 @@ another and are held in register by the lap all round them. The block is held
 by nothing: it hangs off the skirt on one web, deep inside the cavity, aimed
 straight at a wall the fold brings up to meet it. If it lands, it is a hard
 stop between the two shells and the whole case bows out at that end, which is
-what a printed one did. The gap is 0.2 more than SKIRT_FIT. A smaller gap
+what a printed one did. A smaller gap
 brings the pilot closer to where the ramp starts, and this lets the screw sit
 higher."""
 END_SCREW_BLOCK_D = 4.3
@@ -924,32 +942,12 @@ led_ring_face_r().
 The FDM front keeps a real channel under a real roof, and its depth is
 FDM_LED_RING_DEPTH_RATIO of this depth over CAVITY_FRONT. So a change here
 moves the FDM front alone."""
-RING_FOOT_W = 4.0
-"""Width of each foot under the ring insert, across its own bearing, at the
-foot's mid radius. Each foot is a sector of the band, so its sides are radial.
-
-Wide enough to carry the part without being a pin, and narrow enough to stay
-clear of the LEDs either side of it. Each foot sits midway between two of
-them, so half this plus the LED body has to fit in half the gap."""
-RING_FOOT_GAP = 0.3
-"""How far the ring insert's feet stop above the board.
-
-They are a limit on how far the part can drop, not a seat it rests on. A foot
-cut to land on the board would have to answer for the board's own float on its
-ledges and for the SLS tolerance on both parts, and the way that stack falls is
-what decides whether the ring sits flush or stands proud of the face. Adhesive
-is what holds it flush, the way it holds the IR window. These only catch it.
-
-So the gap is deliberate: at rest nothing touches, and the feet come into play
-only if the bond lets go. Then the ring drops this far and stops, instead of
-dropping onto the ENC1 flange. The board reads a little lower than BOARD_TOP in
-the STEP assembly, so the built gap is a little larger than this."""
-RING_INSERT_FACE_FIT = 0.20
+RING_INSERT_FACE_FIT = 0.25
 """Radial clearance from the separate ring insert to the front shell bore.
 
 The same clearance applies around the full joint. Adhesive holds the insert
 flush with the front face."""
-RING_FLANGE_OVERLAP = 1.00
+RING_FLANGE_OVERLAP = 1.10
 """Radial overlap beyond the face bore. The flange blocks view of the PCB.
 
 The flange lip stands this value plus RING_INSERT_FACE_FIT past the band's
@@ -961,6 +959,10 @@ ring falls from the flange top to that flat just outside the flange rim. The
 dome under that step must keep RING_LOBE_WALL, and led_ring_lobe_roof()
 measures it. At 0.80, the step stood over a higher part of the dome, and the
 roof was 0.90. This value moves the step out to where the dome is lower.
+
+The step is a chamfer, see RING_LOBE_FIT. At 1.05 the roof under the chamfer
+was 1.00 less 0.003. A larger value than this one does not make the roof
+thicker, because the least roof is then under the flat top.
 
 The flange rises through the front skirt to go in. Beside the wheel on the X
 axis, the board edge is near the wheel, so the relief cuts into the skirt
@@ -995,16 +997,41 @@ deeper base gives the front more wall over the relief. At this depth, that
 wall is the 1.00 mm wall that PCBWay asked for.
 
 A deeper base also takes the flange top nearer to the dome under the band.
-RING_FLANGE_WEB_MARGIN keeps the wall at that corner. The base must stay
-clear of the LEDs and stand on the feet."""
-RING_FLANGE_WEB_MARGIN = 0.02
-"""Wall over FAB_MIN_WALL that the flange keeps between its underside and the
-corner of the band and the flange top.
+RING_FLANGE_WEB keeps the wall at that corner. The base must stay clear of the
+LEDs."""
+RING_FLANGE_WEB = 1.00
+"""Least wall between the dome on the insert's underside and the corner where
+the band's outer face meets the flange top.
 
-The dome under the flange comes nearest to the insert's top at that corner.
-Near the corner, the dome goes round it on an arc at FAB_MIN_WALL plus this
-value. checks/fab.py reads walls by rays from the surface, and this value
-keeps that reading off the limit."""
+The dome comes nearest to the insert's top at that corner. Near the corner,
+the dome goes round it on an arc of this radius plus RING_FLANGE_WEB_MARGIN.
+
+It is the 1.00 mm wall that PCBWay asked for on this part. PCBWay measured
+0.82 and 0.86 there when the arc followed FAB_MIN_WALL for SLA. The value is
+written out and not read from FAB_MIN_WALL, so a change of FAB_PROCESS cannot
+make the wall thinner. See RING_LOBE_WALL."""
+RING_FLANGE_WEB_MARGIN = 0.02
+"""Wall over RING_FLANGE_WEB that the web arc keeps.
+
+It has two functions. A measurement by rays from the surface reads a little
+under the true wall, and this value keeps that reading off the limit. The
+flange is RING_FLANGE_T thick under the corner, which is also 1.00. With this
+value, the arc crosses the flange base at an angle. At zero, the arc is
+tangent to the flange base, and two faces that touch on a tangent line mesh
+torn.
+
+Between two arcs of the dome ring, the wall straight under the corner is
+RING_FLANGE_T. Along an arc, the dome stands this value under the flange
+base there."""
+RING_FLANGE_WEB_ROUND = 0.5
+"""Radius of the round that fills the groove where the dome meets the web arc.
+
+The dome rises toward the band, and the web arc falls away from it round the
+corner. So the two meet in a groove on the insert's underside. This round is
+tangent to both. It only adds material, so RING_FLANGE_WEB does not change.
+Its top stands beside the corner, under the flange top, and takes less than a
+micrometre of RING_FLANGE_WEB_MARGIN there. At zero, the groove stays as one
+sharp edge."""
 RING_FLANGE_LOFT_CLEARANCE = 0.05
 """Radial offset of the faceted band step outside the flange's inner cylinder.
 
@@ -1053,9 +1080,9 @@ rim radius that leaves exactly this much there, rather than taking the rim off
 a radial clearance and reading what that happens to give. So this value is the
 built clearance and not a floor under it.
 
-It is RING_FOOT_GAP, the same air the feet keep over the board. Both answer for
-the same stack: the board's own float on its ledges, and the SLS tolerance on
-the insert."""
+It answers for the board's own float on its ledges and for the SLS tolerance
+on the insert. If the insert's bond lets go, the part drops this far and the
+dome stops on the LEDs."""
 RING_LOBE_STRAIGHT = 0.85
 """How straight each dome runs, from a curve that meets the band's underside
 flat (zero) to a plain cone (one).
@@ -1084,14 +1111,26 @@ inward, so this is the one real wall the dome ring has.
 
 This value is the PCBWay SLS minimum. It is written out and not read from
 FAB_MIN_WALL, because the insert is an SLS part whatever FAB_PROCESS says."""
-RING_LOBE_FIT = 0.20
+RING_LOBE_POCKET_TOP = 0.40
+"""Gap from the top of a part to the roof of its pocket in the dome ring.
+
+If the bond of the insert fails, the insert falls until the dome reaches the
+LEDs. That fall is less than RING_LOBE_GAP. A gap of
+PCBWAY_ASSEMBLY_CLEARANCE put the roof on Q2 before the dome reached the
+LEDs. This gap is larger than RING_LOBE_GAP, so the LEDs stop the insert and
+the roof stays off the part.
+
+The roof over the part is then thinner than RING_LOBE_WALL.
+led_ring_lobe_pockets() holds it to FAB_MIN_WALL of FAB_PROCESS. The sides of
+the pocket keep PCBWAY_ASSEMBLY_CLEARANCE."""
+RING_LOBE_FIT = 0.25
 """Clearance between the dome ring and the front shell outside the flange rim.
 
-The flat top of the ring stands this far under the cavity ceiling. A round
-of this radius joins the flange rim to that flat. The relief stands
-PCBWAY_ASSEMBLY_CLEARANCE outside the rim, and the two values are equal. So
-the round is centred on the relief's bottom edge and keeps this clearance off
-it. The shell has no pocket over the ring."""
+The flat top of the ring stands this far under the cavity ceiling. A 45
+degree chamfer joins the flange rim to that flat. The relief stands
+PCBWAY_ASSEMBLY_CLEARANCE outside the rim, and the two values are equal. The
+chamfer is tangent to a circle of this radius on the relief's bottom edge, so
+it keeps this clearance off that edge. The shell has no pocket over the ring."""
 RING_LOBE_SHOULDER = 0.75
 """Leg of the 45 degree chamfer on the top outer corner of the dome ring.
 
@@ -1232,9 +1271,9 @@ shell reading 0.97 normal to that surface, under the PA12 minimum. This value
 carries the reading clear of it."""
 IR_WINDOW_FLANGE = 0.8
 """Interior flange reach past aperture per side: outward retention and adhesive land."""
-IR_WINDOW_FIT = 0.20
+IR_WINDOW_FIT = 0.25
 """Clearance per side around flange in rebate; adhesive fills perimeter gap."""
-IR_WINDOW_PANE_CLEARANCE = 0.20
+IR_WINDOW_PANE_CLEARANCE = 0.25
 """Clearance per side between the optical pane and the aperture."""
 IR_WINDOW_FLANGE_T = 1.05
 """Interior flange thickness. The flange top must stay below the cavity floor, so
@@ -1329,7 +1368,7 @@ QWIIC_CLEARANCE = 0.5
 """Clearance around the Qwiic housing for a plug approach from the left side."""
 QWIIC_CORNER_CHAMFER = 0.3
 """The small corner trim stays within the connector clearance at each corner."""
-QWIIC_SKIRT_CLEARANCE = 0.2
+QWIIC_SKIRT_CLEARANCE = 0.25
 """The hidden front skirt clears the port roof and joins the adjacent support reliefs."""
 QWIIC_KNOCKOUT_T = 1.05
 """The flush cover, just over the PA12 minimum that PCBWay publishes for SLS.
@@ -1403,8 +1442,9 @@ PAD_SKIRT_CLEARANCE = 0.3
 
 A board part whose top is within this distance of the skirt bottom, or above
 it, and whose plan box grown by this distance reaches the skirt, breaks the
-skirt. The switch bodies count, through SWITCH_BODY. On the V3 board no part
-breaks the skirt. The V2 top pad breaks its own skirt over the parts its board
+skirt. The switch bodies count, through SWITCH_BODY. On the V3 board, C1 breaks
+the skirt of the grid lobe and R1 breaks the skirt of the SW1 and SW2 lobe,
+see PAD_MARGIN. The V2 top pad breaks its own skirt over the parts its board
 puts there, which include the V2 SW1 and SW2 bodies.
 
 This is also the gap the pad keeps from the arcs of the ring insert's dome
@@ -1417,9 +1457,10 @@ The wall stops PAD_SKIRT_CLEARANCE above the board face, the deepest it can go.
 stack.py fails if a larger value takes it closer. The clearance is more than
 SWITCH_TRAVEL, so a press near a lobe edge cannot put the wall on the board.
 
-No board part stands under the wall in plan. C1, C3, R1, R4 and R5 moved
-clear of the lobes, so the depth breaks nothing. It was 0.75 while C3 and R1
-stood under the top lobe and R5 under the grid lobe's edge."""
+C1, C3, R1, R4 and R5 moved clear of the lobes while PAD_MARGIN was 0.15. At
+the present PAD_MARGIN the wall is open over C1 and over R1, and it stands
+clear of the other parts. The depth was 0.75 while C3 and R1 stood under the
+top lobe and R5 under the grid lobe's edge."""
 FDM_PAD_GROOVE_W = 1.2
 """Width of each press-isolation relief in the rigid FDM grid lobe.
 
@@ -1447,8 +1488,18 @@ over a flat floor FDM_PAD_GROOVE_W wide. It must stay at or below
 FDM_PAD_GROOVE_DEPTH and short of each keytop base. The grid lobe's outer top
 edge takes FDM_PAD_EDGE_CHAMFER instead.
 """
-PAD_MARGIN = 0.15
+PAD_MARGIN = 0.46
 """Web left past the widest thing over the pad, on every side of each lobe.
+
+It must be at least CAP_FLANGE_CLEARANCE plus PCBWAY_ASSEMBLY_CLEARANCE, and
+pad_reach() fails if it is less. The lobe edge then stands
+PCBWAY_ASSEMBLY_CLEARANCE or more outside each cap counterbore wall, so the
+web seats under the front ceiling all round each lobe. At 0.15 the edge stood
+0.05 inside the wall, and PCBWay read that gap as an assembly clearance fault.
+
+The value is 0.01 more than that sum. The lobe outline and the counterbore are
+two splines of one curve, and they can differ by 0.0001. At 0.50 the locating
+tabs become too short for PAD_TAB_RADIUS, so keep the value below that.
 
 Each lobe is the hull of its own keycaps, each drawn on the keycap
 superellipse at half cap_flange() plus this value. The rigid cap's flange is
@@ -1460,14 +1511,17 @@ Where a lobe reaches a wheel keep-out, pad_lobe_face() notches it. The arc of
 the dome ring over D7 takes the one notch under a key, so the SW6 flange
 overhangs that notch.
 
-The board keeps its parts clear of this outline by PAD_SKIRT_CLEARANCE, so no
-part breaks the skirt. A larger value needs the same clearance from C1, R1 and
-the dome ring notches."""
+The outline reaches inside PAD_SKIRT_CLEARANCE of C1 and of R1, so
+pad_skirt_breaks() opens the skirt over each of them. The web stays whole
+there. A larger value needs a check of the same clearance from the other board
+parts and from the dome ring notches."""
 FDM_PAD_EDGE_CHAMFER = 0.15
 """Leg of the 45 degree chamfer on the FDM grid lobe's outer top edge.
 
 It must be at most PAD_MARGIN, so the chamfer stops short of each outer keytop
-base. As a result, the outer key tiles do not slope down to hinge level as the
+base. The lobe and each locating tab take the chamfer apart and then fuse,
+because the chamfer fails across a tab root. The FDM front reads a gap of this size over the chamfer, which is less
+than PCBWAY_ASSEMBLY_CLEARANCE. PCBWay does not print the FDM parts. As a result, the outer key tiles do not slope down to hinge level as the
 groove lips do."""
 PAD_JOIN_RADIUS = 1.5
 """Round on the convex corners that the pad's notches leave: where the mic
@@ -1489,8 +1543,9 @@ Each lobe has one tab on each long side, at its mid-length. Each tab runs from
 the lobe edge out to the PAD_FIT line, so the pad floats no more than PAD_FIT
 each way in x, inside SOCKET_LEAD. Without the tabs it floats about 1.5.
 
-The tab reaches about 1.6 in x. This length is about 2.5 times that, so the
-soft tab pushes the lobe across and does not fold over. A longer tab locates no
+The tab stands about 0.3 in x past the lobe edge. It stood about 0.6 while
+PAD_MARGIN was 0.15. This length is many times that, so the soft tab pushes
+the lobe across and does not fold over. A longer tab locates no
 better and only adds a flap. On a pad with a skirt, a 45 degree chamfer under
 the tab runs down into the skirt, so the tab prints with no support. The FDM pad
 has no skirt, so its tabs are web only."""
@@ -2126,8 +2181,11 @@ the arrows' ink.
 check.py holds every entry to cutting a real deboss, so a typo'd escape or
 a glyph the font drops cannot ship as a blank cap."""
 
-PCBWAY_ASSEMBLY_CLEARANCE = 0.20
+PCBWAY_ASSEMBLY_CLEARANCE = 0.25
 """Minimum nominal clearance at mating edges on the PCBWay print order."""
+PCBWAY_MIN_FEATURE = 0.5
+"""Smallest width of a printed feature on the PCBWay print order. PCBWay
+reported that a narrower feature can fail to show on the printed part."""
 
 FAB_PROCESS = "SLA"
 """The PCBWay process that check.py measures every printed part against,

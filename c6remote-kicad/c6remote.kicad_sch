@@ -8775,7 +8775,7 @@
 				)
 			)
 		)
-		(property "MPN" "XL-2020RGBC-WS2812B"
+		(property "MPN" "XL-2020RGBC-2812B"
 			(at 157.48 152.4 0)
 			(hide yes)
 			(show_name no)
@@ -8904,7 +8904,7 @@
 				)
 			)
 		)
-		(property "MPN" "XL-2020RGBC-WS2812B"
+		(property "MPN" "XL-2020RGBC-2812B"
 			(at 213.36 152.4 0)
 			(hide yes)
 			(show_name no)
@@ -11483,7 +11483,7 @@
 				)
 			)
 		)
-		(property "MPN" "XL-2020RGBC-WS2812B"
+		(property "MPN" "XL-2020RGBC-2812B"
 			(at 185.42 152.4 0)
 			(hide yes)
 			(show_name no)
@@ -11988,7 +11988,7 @@
 				)
 			)
 		)
-		(property "MPN" "XL-2020RGBC-WS2812B"
+		(property "MPN" "XL-2020RGBC-2812B"
 			(at 129.54 152.4 0)
 			(hide yes)
 			(show_name no)
@@ -12518,7 +12518,7 @@
 				)
 			)
 		)
-		(property "MPN" "XL-2020RGBC-WS2812B"
+		(property "MPN" "XL-2020RGBC-2812B"
 			(at 241.3 152.4 0)
 			(hide yes)
 			(show_name no)
@@ -14201,7 +14201,7 @@
 				)
 			)
 		)
-		(property "MPN" "XL-2020RGBC-WS2812B"
+		(property "MPN" "XL-2020RGBC-2812B"
 			(at 269.24 152.4 0)
 			(hide yes)
 			(show_name no)

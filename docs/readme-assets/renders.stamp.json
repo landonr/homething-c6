@@ -8,23 +8,23 @@
     "source": "index"
   },
   "case-annotated": {
-    "fingerprint": "40b55b9ebcb048a641148c2a2d98848ef804cd6c11e1d271ad039a9a0e3f1ace",
+    "fingerprint": "c6c420296188dc95c05f690439d220b7b1594141cbfeb2bbbc3fed45ebf966d3",
     "source": "index"
   },
   "case-front-face": {
-    "fingerprint": "f32de8032d2fe5bffdab9ba088e1e5eef98a6d6a12a68676b8ed6c9f7ae4bd83",
+    "fingerprint": "3b0915041d299cff0b3c0832d6d850fead6866abb24084f9f6dfc1a142fc7c1f",
     "source": "index"
   },
   "case-fronts": {
-    "fingerprint": "871ed9461b9e354742815b0dc0b1266c89e5f813987d0815e45acf8982b51847",
+    "fingerprint": "b1ae33757ec4f26f8d6585ac4e8dbde1e92f107febff36ef84f1d5089bd7eca4",
     "source": "index"
   },
   "case-keycap-grid": {
-    "fingerprint": "c38b959f00a687755988b7dd467f39410c27bd2fb066e0f53d000820d9b8d05b",
+    "fingerprint": "2badc238fe988ed74cc190a0e3ade8448942e0f255f4698562d194160123f45a",
     "source": "index"
   },
   "case-stills": {
-    "fingerprint": "5e6bd71e7c85510e50263872c26f513d6505320a3fd3aad5b6f7d99d3306a489",
+    "fingerprint": "b49214abff9a8efc2e47f1b40f419f165cb5afdb2b62e4b56ae9ab69df8e89c9",
     "source": "index"
   },
   "schematic": {
@@ -32,27 +32,27 @@
     "source": "index"
   },
   "self-test-diagrams": {
-    "fingerprint": "9facae3dc3ac2d6af7a3701297451ec898365ad331369b6f41ddc9552ad9707d",
+    "fingerprint": "53a547341a0853ff4f348ccf615da01c317af90523198f3e381ae4bdcc05f36a",
     "source": "index"
   },
   "site-hero": {
-    "fingerprint": "6e4382729df4bfa5677805c96095e4fdaab9a1ae91c4edcf08fd757622c16091",
+    "fingerprint": "3d9ad2526286435014dec388daeeb868140e69cc775d6901283cfa6443401cd0",
     "source": "index"
   },
   "site-media": {
-    "fingerprint": "ba5027e5b40a1feec728e308c3ecc644bb79b00dba13939ed76685d95d25a9b2",
+    "fingerprint": "f4d93dcb3dfef9b95f0791ddf488ecc220c0142c6b91573eb759ae6434364dad",
     "source": "index"
   },
   "site-voice": {
-    "fingerprint": "a86e9b4f909975a8dea86fa08e1297536340396e480a4789ff696ad1473d9b81",
+    "fingerprint": "30f73508f5be451630ff6a5c000c6b27ac53135944f291884ef747e30f91751a",
     "source": "index"
   },
   "web-page-framed": {
-    "fingerprint": "8f498e7df3745749d024bb738756addf8641a97fe08ccac1829b41ef4841c6f3",
+    "fingerprint": "29cc0a2435224e5f5af231bedcee96cf51bd8617ac689e5537dbf0566944ec07",
     "source": "index"
   },
   "web-page-shots": {
-    "fingerprint": "59b1edf605d754e916c6c61ed1cd9eb1169d7f175b786dceaf0da5d0dfa0e0bc",
+    "fingerprint": "d94b532903e9c9098fe9393ff4dfd9e4285cefd0d86dcde1f194b6380c3ba22c",
     "source": "index"
   }
 }

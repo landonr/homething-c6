@@ -1,0 +1,58 @@
+{
+  "board": {
+    "fingerprint": "a86b150b60e33f7bbf12c42a3ec0ad6e1a6a60c7645dc8d4c90f48cf65291489",
+    "source": "index"
+  },
+  "board-annotated": {
+    "fingerprint": "1fb6f00419f2ec37ffd2d21d8b7d7a4ed165b87413c3afc9178a56d2c382aaff",
+    "source": "index"
+  },
+  "case-annotated": {
+    "fingerprint": "c6c420296188dc95c05f690439d220b7b1594141cbfeb2bbbc3fed45ebf966d3",
+    "source": "index"
+  },
+  "case-front-face": {
+    "fingerprint": "3b0915041d299cff0b3c0832d6d850fead6866abb24084f9f6dfc1a142fc7c1f",
+    "source": "index"
+  },
+  "case-fronts": {
+    "fingerprint": "b1ae33757ec4f26f8d6585ac4e8dbde1e92f107febff36ef84f1d5089bd7eca4",
+    "source": "index"
+  },
+  "case-keycap-grid": {
+    "fingerprint": "2badc238fe988ed74cc190a0e3ade8448942e0f255f4698562d194160123f45a",
+    "source": "index"
+  },
+  "case-stills": {
+    "fingerprint": "b49214abff9a8efc2e47f1b40f419f165cb5afdb2b62e4b56ae9ab69df8e89c9",
+    "source": "index"
+  },
+  "schematic": {
+    "fingerprint": "e59442ab7b6146740b4b933e561521f37803b0136d6f7b3e998490c13d3ef470",
+    "source": "index"
+  },
+  "self-test-diagrams": {
+    "fingerprint": "53a547341a0853ff4f348ccf615da01c317af90523198f3e381ae4bdcc05f36a",
+    "source": "index"
+  },
+  "site-hero": {
+    "fingerprint": "3d9ad2526286435014dec388daeeb868140e69cc775d6901283cfa6443401cd0",
+    "source": "index"
+  },
+  "site-media": {
+    "fingerprint": "f4d93dcb3dfef9b95f0791ddf488ecc220c0142c6b91573eb759ae6434364dad",
+    "source": "index"
+  },
+  "site-voice": {
+    "fingerprint": "30f73508f5be451630ff6a5c000c6b27ac53135944f291884ef747e30f91751a",
+    "source": "index"
+  },
+  "web-page-framed": {
+    "fingerprint": "29cc0a2435224e5f5af231bedcee96cf51bd8617ac689e5537dbf0566944ec07",
+    "source": "index"
+  },
+  "web-page-shots": {
+    "fingerprint": "d94b532903e9c9098fe9393ff4dfd9e4285cefd0d86dcde1f194b6380c3ba22c",
+    "source": "index"
+  }
+}

@@ -9,3 +9,6 @@ pillow
 trimesh
 # checks/fab.py uses it as trimesh's triangle index for the rays.
 rtree
+# Already here through build123d. model/keypad.py imports it directly for the
+# spline of the recess floor and the nearest-point search on the rim.
+scipy

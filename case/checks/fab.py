@@ -121,11 +121,9 @@ ACCEPTED = {
     (BACK, "emitter_bore"): (None, 0.4, KNIFE + ", at the emitter bore edge"),
     (BACK, "catch_detents.+x"): (None, 0.3, KNIFE + ", at an edge of the detent"),
     (BACK, "catch_detents.-x"): (None, 0.3, KNIFE + ", at an edge of the detent"),
-    (BACK, "side_catch_detents.+x"): (None, 0.3, KNIFE + ", at an edge of the detent"),
-    (BACK, "side_catch_detents.-x"): (None, 0.3, KNIFE + ", at an edge of the detent"),
     (INSERT, "ring_insert"): (
         None, 2.4,
-        KNIFE + ", at the outer rim of a dome, where an arc's outer face meets"
+        KNIFE + ", at the outer rim of a dome, where an arc's outer face meets "
         "its rim land. The insert used to read 0.88 over 19.0 here, a real "
         "sheet between each dome and the step down from the flange over it, "
         "and RING_LOBE_STRAIGHT is what took it out. It also covers " + BORE

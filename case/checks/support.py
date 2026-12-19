@@ -130,7 +130,8 @@ def support_skirt_fit(front, back):
     passes any fit. Off SUPPORT_GAP, a fit that lets the skirt reach a ledge
     before the board does fails. The skirt must be material just above the fit,
     so a relief that removes the whole skirt fails too. Each run is read at its
-    middle, and the run under a side catch at the catch too.
+    middle, and the run under a side catch at the catch too. At the catch the
+    skirt is read inboard of the catch lead-in ramp.
     """
     board_box = board.board_profile().bounding_box()
     middle = board_box.center().X
@@ -182,8 +183,16 @@ def support_skirt_fit(front, back):
                 ("back", "ledge top", ledge, True),
                 ("front", "skirt above the fit", above, True),
             ):
-                probe = Pos((x0 + x1) / 2, y, (z0 + z1) / 2) * Box(
-                    x1 - x0, 0.4, z1 - z0
+                p0, p1 = x0, x1
+                if station == "side catch" and what == "skirt above the fit":
+                    # The catch lead-in ramp cuts the skirt's bottom outer
+                    # edge here, so read the skirt inboard of the ramp.
+                    p0, p1 = sorted((
+                        edge + side * (params.BOARD_FIT - params.SIDE_SKIRT_THICKEN + 0.05),
+                        edge + side * (SKIRT_OUT - params.SIDE_CATCH_RAMP - 0.05),
+                    ))
+                probe = Pos((p0 + p1) / 2, y, (z0 + z1) / 2) * Box(
+                    p1 - p0, 0.4, z1 - z0
                 )
                 fraction = crops[shell].fill_fraction(probe)
                 if (material and fraction < 0.98) or (not material and fraction > 0.02):

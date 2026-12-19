@@ -63,6 +63,7 @@ from .caps import (
     legends_are_strokes,
     legends_present,
 )
+from .clearance_assembly import CLEARANCE_PARTITIONS, mating_clearance_audit
 from .fab import fab_walls
 from .fdm import (
     ceilings_hold,
@@ -175,6 +176,7 @@ from .wheel_ring import (
     led_ring,
     led_ring_fit,
     led_ring_flange_fit,
+    led_ring_web,
     light_path,
     pressed_caps_clear_lobes,
     rotation_clearance,
@@ -253,8 +255,8 @@ class Solids:
         return case.led_ring_insert()
 
     @functools.cached_property
-    def ring_insert_footless(self):
-        return case.led_ring_insert(feet=False, flange=False)
+    def ring_insert_flangeless(self):
+        return case.led_ring_insert(flange=False)
 
     @functools.cached_property
     def front_with_ring(self):
@@ -687,7 +689,7 @@ def _shells_mate(s):
     return _report(
         problems,
         "front and back mate with no overlap but the side catch preload on "
-        f"the lower lip: {', '.join(readings) or 'none'}",
+        f"the release ramp: {', '.join(readings) or 'none'}",
     )
 
 
@@ -696,8 +698,9 @@ def _side_seam_retention(s):
     return _report(
         side_seam_retention(s.front, s.back),
         "both blind side pockets retain a continuous skirt floor, engage "
-        "lowered detents with insertion and release ramps, preload the lower "
-        "lip, clear the floor, upper lip and ends, and keep lower and upper skirt land, board-edge "
+        "square ribs, carry the lead-in and release ramps on "
+        "the skirt, preload the release ramp, clear the floor, upper lip and "
+        "ends, and keep lower and upper skirt land, board-edge "
         "clearance, the stiffener round the grip end and its IR-end taper, "
         "flush up to the ceiling past the seam and the LED ring channel, and "
         "grip-end relief with its side tapers",
@@ -739,12 +742,12 @@ def _ir_end_lap_wall(s):
 @_check("shells")
 def _one_piece_front(s):
     problems, readings = one_piece_front(
-        s.front, s.ring_insert_footless, s.front_one_piece
+        s.front, s.ring_insert_flangeless, s.front_one_piece
     )
     return _report(
         problems,
         f"the one-piece front is one solid with one shell and holds every "
-        f"point of the recessed front and the footless ring insert on "
+        f"point of the recessed front and the ring insert without its flange on "
         f"{readings['rays']} rays. {readings['held']} runs of the insert's "
         f"loft stand off it, the furthest by {readings['worst']:.3f}, inside "
         f"ONE_PIECE_TOL",
@@ -790,6 +793,12 @@ def _light_path(s):
         "every LED has an open pad and open air over it, solid insert over its "
         "dome and through the band, with no shell roof left in between",
     )
+
+
+@_check("wheel_ring")
+def _led_ring_web(s):
+    problems, line = led_ring_web(s.ring_insert)
+    return _report(problems, line)
 
 
 @_check("wheel_ring")
@@ -1414,14 +1423,15 @@ def _one_piece_window(s):
     problems, panes = one_piece_window(s.back_one_piece)
     problems += receiver_clearance(s.back_one_piece)
     where = (
-        f"{panes[0]} readings across the well, {panes[1]:.3f} .. {panes[2]:.3f}"
+        f"{panes[0]} readings across the aperture, {panes[1]:.3f} .. {panes[2]:.3f}"
         if panes
         else "no reading"
     )
     return _report(
         problems,
         f"the one-piece back clears U2's complete envelope, and U2's beam "
-        f"crosses only the pane's {params.IR_WINDOW_T:.2f}: {where}",
+        f"crosses the pane and flange's "
+        f"{params.IR_WINDOW_T + params.IR_WINDOW_FLANGE_T:.2f}: {where}",
     )
 
 
@@ -1473,6 +1483,38 @@ def _interference(s):
     for ref, volume, lo, hi in sorted(hits, key=lambda h: -h[1]):
         print(f"  {ref:<6} {volume:8.2f} mm3   solid z {lo:6.2f} .. {hi:6.2f}")
     return False
+
+
+def _mating_clearance_report(s, partition):
+    problems, pairs, builds = mating_clearance_audit(s, partition)
+    print(
+        f"Nominal V3 closed assembly ({partition + 1}/{CLEARANCE_PARTITIONS}): "
+        f"{pairs} part pairs across {builds} builds."
+    )
+    return _report(
+        problems,
+        f"all pairs clear by at least {params.PCBWAY_ASSEMBLY_CLEARANCE:.2f} mm",
+    )
+
+
+@_check("clearance")
+def _mating_clearance_1(s):
+    return _mating_clearance_report(s, 0)
+
+
+@_check("clearance")
+def _mating_clearance_2(s):
+    return _mating_clearance_report(s, 1)
+
+
+@_check("clearance")
+def _mating_clearance_3(s):
+    return _mating_clearance_report(s, 2)
+
+
+@_check("clearance")
+def _mating_clearance_4(s):
+    return _mating_clearance_report(s, 3)
 
 
 @_check("fab")
@@ -1643,6 +1685,11 @@ _FEATURE_SOLIDS = {
         "pad_v2_top", "window", "caps", "caps_plain", "led_ring_insert",
     ),
     "caps": ("front", "pad", "caps", "caps_plain"),
+    "clearance": (
+        "front", "front_fdm", "front_one_piece", "back", "back_one_piece",
+        "pad", "pad_fdm", "pad_tpu", "pad_tpu_blank", "window", "caps",
+        "caps_plain", "led_ring_insert",
+    ),
     "fab": ("front", "back", "led_ring_insert", "front_one_piece", "back_one_piece"),
     "fdm": ("front_fdm", "pad_fdm", "keypad_outline_groove"),
     "hardware": ("front", "front_fdm", "back"),
@@ -1662,7 +1709,7 @@ _FEATURE_SOLIDS = {
     "mic": ("front",),
     "shells": (
         "front", "front_fdm", "front_one_piece", "back", "back_one_piece",
-        "led_ring_insert_footless", "window",
+        "led_ring_insert_flangeless", "window",
     ),
     "support": ("back",),
     "usb": ("front", "front_fdm", "back"),
@@ -1711,8 +1758,8 @@ _CACHED_SOLIDS = {
     "front_blank": lambda: [functools.partial(case.front_blank)],
     "front_blank_fdm": lambda: [functools.partial(case.front_blank, fdm=True)],
     "led_ring_insert": lambda: [functools.partial(case.led_ring_insert)],
-    "led_ring_insert_footless": lambda: [
-        functools.partial(case.led_ring_insert, feet=False, flange=False)
+    "led_ring_insert_flangeless": lambda: [
+        functools.partial(case.led_ring_insert, flange=False)
     ],
     "pad": lambda: [functools.partial(case.button_pad)],
     "pad_fdm": lambda: [functools.partial(case.button_pad, fdm=True)],
